@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Layers,
   X,
@@ -12,6 +12,7 @@ import {
   Check,
   LayoutGrid,
   Sparkles,
+  AlertCircle,
 } from 'lucide-react';
 import { BotButton } from '../types/bot';
 import {
@@ -28,15 +29,17 @@ interface RowArrangerModalProps {
   onSave: (arrangedButtons: BotButton[]) => Promise<void>;
 }
 
-export const RowArrangerModal: React.FC<RowArrangerModalProps> = ({
-  isOpen,
+export const RowArrangerModal: React.FC<RowArrangerModalProps> = (props) => {
+  if (!props.isOpen) return null;
+  return <RowArrangerModalContent {...props} />;
+};
+
+const RowArrangerModalContent: React.FC<RowArrangerModalProps> = ({
   onClose,
   buttons,
   title,
   onSave,
 }) => {
-  if (!isOpen) return null;
-
   // Internal state: 2D array of buttons representing rows
   const [rows, setRows] = useState<BotButton[][]>(() => {
     if (!buttons || buttons.length === 0) return [[]];
@@ -58,7 +61,18 @@ export const RowArrangerModal: React.FC<RowArrangerModalProps> = ({
   const [draggingBtnId, setDraggingBtnId] = useState<string | null>(null);
   const [dragOverRowIdx, setDragOverRowIdx] = useState<number | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [customPatternInput, setCustomPatternInput] = useState('');
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isSaving) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isSaving, onClose]);
 
   // Add a new empty row
   const handleAddRow = () => {
@@ -221,6 +235,7 @@ export const RowArrangerModal: React.FC<RowArrangerModalProps> = ({
   // Flatten and normalize row and order indices
   const handleSaveArrangement = async () => {
     setIsSaving(true);
+    setSaveError(null);
     try {
       const flattened: BotButton[] = [];
       let currentRowNumber = 0;
@@ -239,6 +254,8 @@ export const RowArrangerModal: React.FC<RowArrangerModalProps> = ({
 
       await onSave(flattened);
       onClose();
+    } catch (err: any) {
+      setSaveError(err?.message || 'تعذر حفظ ترتيب الصفوف، يرجى المحاولة مرة أخرى.');
     } finally {
       setIsSaving(false);
     }
@@ -246,6 +263,11 @@ export const RowArrangerModal: React.FC<RowArrangerModalProps> = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !isSaving) onClose();
+      }}
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/45 dark:bg-black/80 backdrop-blur-sm animate-in fade-in duration-200"
       dir="rtl"
     >
@@ -553,6 +575,13 @@ export const RowArrangerModal: React.FC<RowArrangerModalProps> = ({
             })}
           </div>
         </div>
+
+        {saveError && (
+          <div className="mx-4 mt-3 p-3 rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs flex items-center gap-2 shrink-0">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{saveError}</span>
+          </div>
+        )}
 
         {/* Footer */}
         <div className="p-4 border-t border-sky-100 dark:border-slate-800 flex items-center justify-between shrink-0 bg-[#F5F9FD] dark:bg-slate-950/50">

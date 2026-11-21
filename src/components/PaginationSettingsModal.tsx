@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Layers,
   Sliders,
@@ -13,6 +13,7 @@ import {
   MessageSquare,
   Image as ImageIcon,
   Navigation,
+  AlertCircle,
 } from 'lucide-react';
 import {
   PaginationConfig,
@@ -42,8 +43,12 @@ interface PaginationSettingsModalProps {
   onSave: (newConfig: PaginationConfig, updatedButtons?: BotButton[]) => Promise<void>;
 }
 
-export const PaginationSettingsModal: React.FC<PaginationSettingsModalProps> = ({
-  isOpen,
+export const PaginationSettingsModal: React.FC<PaginationSettingsModalProps> = (props) => {
+  if (!props.isOpen) return null;
+  return <PaginationSettingsModalContent {...props} />;
+};
+
+const PaginationSettingsModalContent: React.FC<PaginationSettingsModalProps> = ({
   onClose,
   config,
   buttons,
@@ -52,8 +57,6 @@ export const PaginationSettingsModal: React.FC<PaginationSettingsModalProps> = (
   availableFlows = [],
   onSave,
 }) => {
-  if (!isOpen) return null;
-
   const currentConfig = config || getDefaultPaginationConfig();
 
   // Form State
@@ -151,6 +154,17 @@ export const PaginationSettingsModal: React.FC<PaginationSettingsModalProps> = (
   const [newCustomNavTargetPage, setNewCustomNavTargetPage] = useState(0);
   const [newCustomNavTargetFlow, setNewCustomNavTargetFlow] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && arrangerPageIdx === null && !isSaving) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [arrangerPageIdx, isSaving, onClose]);
 
   const previewTotalPages = computeTotalPages(buttons, {
     enabled,
@@ -249,6 +263,7 @@ export const PaginationSettingsModal: React.FC<PaginationSettingsModalProps> = (
 
   const handleSave = async () => {
     setIsSaving(true);
+    setSaveError(null);
     try {
       const newConfig: PaginationConfig = {
         enabled,
@@ -299,6 +314,8 @@ export const PaginationSettingsModal: React.FC<PaginationSettingsModalProps> = (
 
       await onSave(newConfig, updatedButtons);
       onClose();
+    } catch (err: any) {
+      setSaveError(err?.message || 'تعذر حفظ إعدادات الصفحات، يرجى المحاولة مرة أخرى.');
     } finally {
       setIsSaving(false);
     }
@@ -316,6 +333,11 @@ export const PaginationSettingsModal: React.FC<PaginationSettingsModalProps> = (
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !isSaving) onClose();
+      }}
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/45 dark:bg-black/80 backdrop-blur-sm animate-in fade-in duration-200"
       dir="rtl"
     >
@@ -1140,6 +1162,14 @@ export const PaginationSettingsModal: React.FC<PaginationSettingsModalProps> = (
             </div>
           )}
         </div>
+
+        {/* Error Feedback */}
+        {saveError && (
+          <div className="mx-4 mt-3 p-3 rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs flex items-center gap-2 shrink-0">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{saveError}</span>
+          </div>
+        )}
 
         {/* Footer */}
         <div className="p-4 border-t border-sky-100 dark:border-slate-800 flex items-center justify-between shrink-0 bg-[#F5F9FD] dark:bg-slate-950/50">

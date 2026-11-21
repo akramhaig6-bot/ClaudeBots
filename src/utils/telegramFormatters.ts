@@ -508,6 +508,63 @@ export function reorderButtons(
 }
 
 /**
+ * Sorts buttons in Telegram visual order (by row ascending, then order ascending),
+ * moves `sourceId` to `targetId`'s slot, and preserves the visual (row, order) slot layout
+ * so cross-row drag-and-drop and up/down reordering always take visual effect.
+ */
+export function sortButtonsVisually(buttons: BotButton[]): BotButton[] {
+  return [...(buttons || [])].sort((a, b) => {
+    const rowDiff = (a.row ?? 0) - (b.row ?? 0);
+    if (rowDiff !== 0) return rowDiff;
+    return (a.order ?? 0) - (b.order ?? 0);
+  });
+}
+
+export function reorderButtonsPreservingSlots(
+  buttons: BotButton[],
+  sourceId: string,
+  targetId: string
+): BotButton[] {
+  const sorted = sortButtonsVisually(buttons);
+  const sourceIndex = sorted.findIndex((b) => b.id === sourceId);
+  const targetIndex = sorted.findIndex((b) => b.id === targetId);
+
+  if (sourceIndex === -1 || targetIndex === -1 || sourceIndex === targetIndex) {
+    return buttons;
+  }
+
+  const slots = sorted.map((b, idx) => ({
+    row: b.row ?? idx,
+    order: b.order ?? 0,
+  }));
+
+  const reordered = [...sorted];
+  const [moved] = reordered.splice(sourceIndex, 1);
+  reordered.splice(targetIndex, 0, moved);
+
+  return reordered.map((btn, idx) => ({
+    ...btn,
+    row: slots[idx].row,
+    order: slots[idx].order,
+  }));
+}
+
+export function moveButtonVisualOrder(
+  buttons: BotButton[],
+  buttonId: string,
+  direction: 'up' | 'down'
+): BotButton[] {
+  const sorted = sortButtonsVisually(buttons);
+  const index = sorted.findIndex((b) => b.id === buttonId);
+  if (index === -1) return buttons;
+
+  const targetIndex = direction === 'up' ? index - 1 : index + 1;
+  if (targetIndex < 0 || targetIndex >= sorted.length) return buttons;
+
+  return reorderButtonsPreservingSlots(sorted, buttonId, sorted[targetIndex].id);
+}
+
+/**
  * Move button to a specific row and order
  */
 export function moveButtonToPosition(
@@ -553,6 +610,40 @@ export function findButtonById(
   }
 
   return null;
+}
+
+/**
+ * Collects all flows across top-level and nested levels with readable titles.
+ */
+export function collectAllFlowTargets(bot: BotConfig): { id: string; title: string }[] {
+  const flows = bot.buttonFlows || {};
+  const results: { id: string; title: string }[] = [];
+  const seen = new Set<string>();
+
+  const buildLabel = (btnId: string): string => {
+    const chain: string[] = [];
+    let currentId: string | undefined = btnId;
+    const visited = new Set<string>();
+    while (currentId && !visited.has(currentId)) {
+      visited.add(currentId);
+      const found = findButtonById(bot, currentId);
+      if (!found) break;
+      chain.unshift(found.button.text);
+      currentId = found.parentFlowId;
+    }
+    return chain.length > 0 ? chain.join(' ← ') : btnId;
+  };
+
+  for (const flow of Object.values(flows)) {
+    if (!flow?.buttonId || seen.has(flow.buttonId)) continue;
+    seen.add(flow.buttonId);
+    results.push({
+      id: flow.buttonId,
+      title: buildLabel(flow.buttonId),
+    });
+  }
+
+  return results;
 }
 
 /**

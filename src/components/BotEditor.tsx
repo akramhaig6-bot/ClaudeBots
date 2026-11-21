@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   MessageSquare,
   Layers,
@@ -14,10 +14,12 @@ import {
   Zap,
   Cpu,
   Download,
+  AlertCircle,
 } from 'lucide-react';
 import { BotButton, BotConfig } from '../types/bot';
 import { api } from '../services/api';
 import { downloadBotBackupFile } from '../utils/botBackupExport';
+import { findButtonById } from '../utils/telegramFormatters';
 import { StartMessageSection } from './StartMessageSection';
 import { ButtonsSection } from './ButtonsSection';
 import { ButtonFlowEditor } from './ButtonFlowEditor';
@@ -43,7 +45,9 @@ export const BotEditor: React.FC<BotEditorProps> = ({
   onSelectTab,
 }) => {
   // Navigation & Sub-views with Breadcrumb Stack for infinite sub-flows
-  const [internalTab, setInternalTab] = useState<'start' | 'buttons' | 'token' | 'bot_settings' | 'flow'>('start');
+  const [internalTab, setInternalTab] = useState<
+    'start' | 'buttons' | 'token' | 'bot_settings' | 'flow' | 'simulator'
+  >('start');
   const [flowStack, setFlowStack] = useState<BotButton[]>([]);
 
   // Bot Name Editing
@@ -54,16 +58,29 @@ export const BotEditor: React.FC<BotEditorProps> = ({
     setBotNameInput(bot.name);
   }, [bot.id, bot.name]);
 
+  // Reset flowStack when switching bots
+  useEffect(() => {
+    setFlowStack([]);
+  }, [bot.id]);
+
   // Sync & Export state
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncSuccess, setSyncSuccess] = useState(false);
   const [exportSuccess, setExportSuccess] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const simulatorContainerRef = useRef<HTMLDivElement | null>(null);
 
   const currentTab = onSelectTab ? activeTab : internalTab;
-  const setTab = (tab: any) => {
+  const setTab = (tab: 'start' | 'buttons' | 'token' | 'bot_settings' | 'flow' | 'simulator') => {
     if (onSelectTab) onSelectTab(tab);
     setInternalTab(tab);
   };
+
+  useEffect(() => {
+    if (currentTab === 'simulator' && simulatorContainerRef.current) {
+      simulatorContainerRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, [currentTab]);
 
   const handleOpenFlow = (btn: BotButton) => {
     setFlowStack([btn]);
@@ -90,19 +107,38 @@ export const BotEditor: React.FC<BotEditorProps> = ({
 
   const handleSaveBotName = async () => {
     const trimmed = botNameInput.trim();
-    if (trimmed && trimmed !== bot.name) {
-      await onUpdateBot({ name: trimmed });
+    if (!trimmed) {
+      setBotNameInput(bot.name);
+      setIsEditingName(false);
+      return;
+    }
+    if (trimmed !== bot.name) {
+      try {
+        setActionError(null);
+        await onUpdateBot({ name: trimmed });
+      } catch (err: any) {
+        setActionError(err?.message || 'تعذر حفظ اسم البوت الجديد.');
+        setBotNameInput(bot.name);
+      }
     }
     setIsEditingName(false);
   };
 
-  const currentFlowButton = flowStack.length > 0 ? flowStack[flowStack.length - 1] : null;
+  const resolvedFlowStack = useMemo(
+    () => flowStack.map((b) => findButtonById(bot, b.id)?.button || b),
+    [bot, flowStack]
+  );
+
+  const currentFlowButton =
+    resolvedFlowStack.length > 0
+      ? resolvedFlowStack[resolvedFlowStack.length - 1]
+      : null;
 
   return (
     <div className="w-full max-w-7xl mx-auto px-4 py-6" dir="rtl">
       {/* Bot Editor Sub-Header */}
-      <div className="bg-white dark:bg-slate-900/70 border border-sky-200/80 dark:border-slate-800 rounded-2xl p-4 md:p-5 mb-6 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-[0_2px_14px_-4px_rgba(14,116,144,0.08)] dark:shadow-sm">
-        <div className="flex items-center gap-3 min-w-0">
+      <div className="bg-white dark:bg-slate-900/70 border border-sky-200/80 dark:border-slate-800 rounded-2xl p-4 md:p-5 mb-6 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-[0_2px_14px_-4px_rgba(14,116,144,0.08)] dark:shadow-sm overflow-hidden">
+        <div className="flex items-center gap-3 min-w-0 flex-1">
           <button
             type="button"
             onClick={onBackToList}
@@ -116,9 +152,9 @@ export const BotEditor: React.FC<BotEditorProps> = ({
             <Bot className="w-5 h-5" />
           </div>
 
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             {isEditingName ? (
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 min-w-0 w-full">
                 <input
                   type="text"
                   aria-label="اسم البوت"
@@ -133,27 +169,29 @@ export const BotEditor: React.FC<BotEditorProps> = ({
                       setIsEditingName(false);
                     }
                   }}
-                  className="bg-white dark:bg-slate-950 border border-sky-300 dark:border-slate-700 rounded-lg px-2.5 py-1 text-sm font-bold text-slate-900 dark:text-slate-100 focus:outline-hidden focus:border-sky-500"
+                  className="min-w-0 flex-1 w-full bg-white dark:bg-slate-950 border border-sky-300 dark:border-slate-700 rounded-lg px-2.5 py-1 text-sm font-bold text-slate-900 dark:text-slate-100 focus:outline-hidden focus:border-sky-500"
                   autoFocus
                 />
                 <button
                   type="button"
                   aria-label="حفظ اسم البوت"
                   onClick={handleSaveBotName}
-                  className="p-1.5 rounded-lg bg-sky-600 text-white hover:bg-sky-500 cursor-pointer"
+                  className="p-1.5 shrink-0 rounded-lg bg-sky-600 text-white hover:bg-sky-500 cursor-pointer"
                 >
                   <Check className="w-4 h-4" />
                 </button>
               </div>
             ) : (
-              <div className="flex items-center gap-2">
-                <h1 className="text-lg font-bold text-slate-900 dark:text-slate-100">{bot.name}</h1>
+              <div className="flex items-center gap-2 min-w-0">
+                <h1 className="text-lg font-bold text-slate-900 dark:text-slate-100 truncate min-w-0" title={bot.name}>
+                  {bot.name}
+                </h1>
                 <button
                   type="button"
                   onClick={() => setIsEditingName(true)}
                   title="تعديل اسم البوت"
                   aria-label="تعديل اسم البوت"
-                  className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                  className="p-1 shrink-0 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
                 >
                   <Edit2 className="w-3.5 h-3.5" />
                 </button>
@@ -203,7 +241,7 @@ export const BotEditor: React.FC<BotEditorProps> = ({
         </div>
 
         {/* Sync & Direct Actions */}
-        <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
+        <div className="flex flex-wrap items-center gap-2 self-start md:self-auto max-w-full">
           {bot.isConnected && (
             <button
               type="button"
@@ -211,12 +249,15 @@ export const BotEditor: React.FC<BotEditorProps> = ({
                 try {
                   setIsSyncing(true);
                   setSyncSuccess(false);
+                  setActionError(null);
                   await api.syncBot(bot.id);
                   await onRefreshBot();
                   setSyncSuccess(true);
                   setTimeout(() => setSyncSuccess(false), 3000);
-                } catch (e) {
-                  // silent error
+                } catch (err: any) {
+                  setActionError(
+                    err?.message || 'تعذر مزامنة البوت مع تيليجرام، تأكد من التوكن والاتصال.'
+                  );
                 } finally {
                   setIsSyncing(false);
                 }
@@ -271,7 +312,7 @@ export const BotEditor: React.FC<BotEditorProps> = ({
         </div>
 
         {/* Section Navigation Tabs */}
-        <div className="flex flex-wrap sm:flex-nowrap items-center justify-center max-w-full gap-1 p-1 bg-sky-50/90 dark:bg-slate-950/80 rounded-xl border border-sky-200/80 dark:border-slate-800">
+        <div className="flex flex-wrap sm:flex-nowrap items-center justify-center w-full md:w-auto max-w-full gap-1 p-1 bg-sky-50/90 dark:bg-slate-950/80 rounded-xl border border-sky-200/80 dark:border-slate-800">
           <button
             type="button"
             onClick={() => {
@@ -335,18 +376,52 @@ export const BotEditor: React.FC<BotEditorProps> = ({
             <Cpu className="w-3.5 h-3.5" />
             <span>إعدادات الـ API</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setTab('simulator')}
+            className={`flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
+              currentTab === 'simulator'
+                ? 'bg-sky-600 text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+            }`}
+          >
+            <Smartphone className="w-3.5 h-3.5" />
+            <span>المحاكي</span>
+          </button>
         </div>
       </div>
+
+      {/* Action Error Alert */}
+      {actionError && (
+        <div className="mb-5 p-3.5 rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{actionError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            className="underline cursor-pointer shrink-0"
+          >
+            إغلاق
+          </button>
+        </div>
+      )}
 
       {/* Main 2-Column Responsive Workspace: Editor on Left, Simulator on Right */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Editor Workspace Column (7 cols on lg) */}
-        <div className="lg:col-span-7 min-w-0 space-y-6">
+        <div
+          className={`lg:col-span-7 min-w-0 space-y-6 ${
+            currentTab === 'simulator' ? 'hidden lg:block' : ''
+          }`}
+        >
           {currentTab === 'flow' && currentFlowButton ? (
             <ButtonFlowEditor
               bot={bot}
               targetButton={currentFlowButton}
-              flowStack={flowStack}
+              flowStack={resolvedFlowStack}
               onBack={handleBackFromFlow}
               onUpdateBot={onUpdateBot}
               onNavigateSubFlow={handleNavigateSubFlow}
@@ -378,7 +453,14 @@ export const BotEditor: React.FC<BotEditorProps> = ({
         </div>
 
         {/* Telegram Simulator Column (5 cols on lg, sticky on desktop) */}
-        <div className="lg:col-span-5 min-w-0 lg:sticky lg:top-20">
+        <div
+          ref={simulatorContainerRef}
+          className={`lg:col-span-5 min-w-0 lg:sticky lg:top-20 rounded-2xl transition-all ${
+            currentTab === 'simulator'
+              ? 'ring-2 ring-sky-500/40 ring-offset-2 ring-offset-transparent'
+              : ''
+          }`}
+        >
           <TelegramSimulator
             bot={bot}
             onSelectButtonToEdit={(btn) => handleOpenFlow(btn)}

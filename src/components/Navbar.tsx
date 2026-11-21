@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Bot, Plus, Wifi, WifiOff, ChevronDown, Check, Sun, Moon } from 'lucide-react';
 import { BotConfig } from '../types/bot';
 
@@ -34,9 +34,29 @@ export const Navbar: React.FC<NavbarProps> = ({
   onChangeTheme,
 }) => {
   const [showBotDropdown, setShowBotDropdown] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!showBotDropdown) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+        setShowBotDropdown(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowBotDropdown(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [showBotDropdown]);
 
   return (
-    <header className="sticky top-0 z-40 w-full bg-white/92 dark:bg-slate-900/90 backdrop-blur-md border-b border-sky-200/80 dark:border-slate-800/80 shadow-[0_1px_12px_rgba(14,116,144,0.06)] dark:shadow-none px-3 sm:px-4 xl:px-6 py-3 sm:py-3.5 flex items-center justify-between gap-2 sm:gap-3 xl:gap-5 transition-colors duration-200">
+    <header className="sticky top-0 z-40 w-full bg-white/92 dark:bg-slate-900/90 backdrop-blur-md border-b border-sky-200/80 dark:border-slate-800/80 shadow-[0_1px_12px_rgba(14,116,144,0.06)] dark:shadow-none px-3 sm:px-4 xl:px-6 transition-colors duration-200">
+      <div className="py-3 sm:py-3.5 flex items-center justify-between gap-2 sm:gap-3 xl:gap-5">
       {/* Zone 1: Brand wordmark (TeleCraft + Akram System) with Bot Switcher */}
       <div className="flex items-center gap-2 sm:gap-3 min-w-0">
         <button
@@ -69,7 +89,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
             {/* Quick Bot Switcher Dropdown */}
             {bots.length > 1 && onSelectBot ? (
-              <div className="relative shrink-0">
+              <div ref={dropdownRef} className="relative shrink-0">
                 <button
                   type="button"
                   onClick={() => setShowBotDropdown(!showBotDropdown)}
@@ -283,6 +303,112 @@ export const Navbar: React.FC<NavbarProps> = ({
           </button>
         )}
       </div>
+      </div>
+
+      {/* Responsive Mobile/Tablet Navigation Strip (< lg) */}
+      {(currentBot || onOpenJsonSection) && (
+        <nav className="lg:hidden flex items-center gap-2 overflow-x-auto pb-2.5 pt-1 border-t border-sky-100/80 dark:border-slate-800/60 text-[11px] font-medium text-slate-600 dark:text-slate-400">
+          {currentBot ? (
+            <>
+              <button
+                type="button"
+                onClick={() => onSelectTab && onSelectTab('start')}
+                className={`whitespace-nowrap px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                  activeTab === 'start'
+                    ? 'bg-sky-600 text-white font-semibold'
+                    : 'bg-sky-50/80 dark:bg-slate-800/70 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                رسالة البداية
+              </button>
+              <button
+                type="button"
+                onClick={() => onSelectTab && onSelectTab('buttons')}
+                className={`whitespace-nowrap px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                  activeTab === 'buttons' || activeTab === 'flow'
+                    ? 'bg-sky-600 text-white font-semibold'
+                    : 'bg-sky-50/80 dark:bg-slate-800/70 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                الأزرار والتدفقات
+              </button>
+              <button
+                type="button"
+                onClick={() => onSelectTab && onSelectTab('token')}
+                className={`whitespace-nowrap px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                  activeTab === 'token'
+                    ? 'bg-sky-600 text-white font-semibold'
+                    : 'bg-sky-50/80 dark:bg-slate-800/70 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                التوكن والربط
+              </button>
+              <button
+                type="button"
+                onClick={() => onSelectTab && onSelectTab('bot_settings')}
+                className={`whitespace-nowrap px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                  activeTab === 'bot_settings'
+                    ? 'bg-sky-600 text-white font-semibold'
+                    : 'bg-sky-50/80 dark:bg-slate-800/70 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                إعدادات API
+              </button>
+              <button
+                type="button"
+                onClick={() => onSelectTab && onSelectTab('simulator')}
+                className={`whitespace-nowrap px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                  activeTab === 'simulator'
+                    ? 'bg-sky-600 text-white font-semibold'
+                    : 'bg-sky-50/80 dark:bg-slate-800/70 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                المحاكي المباشر
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={onBackToList}
+                className={`whitespace-nowrap px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                  !isJsonSectionOpen && !isScanSectionOpen
+                    ? 'bg-sky-600 text-white font-semibold'
+                    : 'bg-sky-50/80 dark:bg-slate-800/70 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                إدارة البوتات
+              </button>
+              {onOpenJsonSection && (
+                <button
+                  type="button"
+                  onClick={onOpenJsonSection}
+                  className={`whitespace-nowrap px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                    isJsonSectionOpen
+                      ? 'bg-sky-600 text-white font-semibold'
+                      : 'bg-sky-50/80 dark:bg-slate-800/70 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  قسم التفعيل بكود JSON
+                </button>
+              )}
+              {onOpenScanSection && (
+                <button
+                  type="button"
+                  onClick={onOpenScanSection}
+                  className={`whitespace-nowrap px-2.5 py-1 rounded-lg transition-colors cursor-pointer font-mono ${
+                    isScanSectionOpen
+                      ? 'bg-sky-600 text-white font-semibold'
+                      : 'bg-sky-50/80 dark:bg-slate-800/70 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  scan Telegram
+                </button>
+              )}
+            </>
+          )}
+        </nav>
+      )}
     </header>
   );
 };

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Code,
   Copy,
@@ -36,6 +36,21 @@ export const TelegramApiInspectorModal: React.FC<TelegramApiInspectorModalProps>
   const [selectedMenuId, setSelectedMenuId] = useState<string>(initialMenuId);
   const [copied, setCopied] = useState(false);
 
+  useEffect(() => {
+    if (isOpen) {
+      setSelectedMenuId(initialMenuId || 'main');
+    }
+  }, [isOpen, initialMenuId]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const flowIds = Object.keys(bot.buttonFlows || {});
@@ -68,14 +83,23 @@ export const TelegramApiInspectorModal: React.FC<TelegramApiInspectorModalProps>
     2
   );
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(activeJsonString);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(activeJsonString);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard API unavailable in restricted context
+    }
   };
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/45 dark:bg-black/75 backdrop-blur-sm"
       dir="rtl"
     >

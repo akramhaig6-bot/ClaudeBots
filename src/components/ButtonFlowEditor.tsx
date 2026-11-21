@@ -25,6 +25,7 @@ import {
   Sparkles,
   BellOff,
   Link2,
+  AlertCircle,
 } from 'lucide-react';
 import {
   BotButton,
@@ -45,10 +46,14 @@ import {
 import { MediaUploader } from './MediaUploader';
 import { ConfirmModal } from './ConfirmModal';
 import {
+  collectAllFlowTargets,
   collectDescendantButtonIds,
   computeNextButtonPosition,
   duplicateButtonWithFlow,
   getButtonColorClasses,
+  moveButtonVisualOrder,
+  reorderButtonsPreservingSlots,
+  sortButtonsVisually,
 } from '../utils/telegramFormatters';
 import { PaginationSettingsModal } from './PaginationSettingsModal';
 import { RowArrangerModal } from './RowArrangerModal';
@@ -184,6 +189,7 @@ export const ButtonFlowEditor: React.FC<ButtonFlowEditorProps> = ({
   const [dragOverSubBtnId, setDragOverSubBtnId] = useState<string | null>(null);
   const [isPaginationModalOpen, setIsPaginationModalOpen] = useState(false);
   const [isRowArrangerOpen, setIsRowArrangerOpen] = useState(false);
+  const [flowError, setFlowError] = useState<string | null>(null);
 
   // Reset local form state cleanly whenever navigating deeper/back to a different targetButton
   useEffect(() => {
@@ -198,9 +204,10 @@ export const ButtonFlowEditor: React.FC<ButtonFlowEditorProps> = ({
     setIsAddingSubButton(false);
     setSubBtnToEdit(null);
     setSubBtnToDelete(null);
+    setFlowError(null);
   }, [targetButton.id]);
 
-  const subButtonsList = currentFlow.subButtons || [];
+  const subButtonsList = sortButtonsVisually(currentFlow.subButtons || []);
   const totalSubPages = computeTotalPages(subButtonsList, currentFlow.pagination);
   const currentMenuNav: MenuNavigationConfig = currentFlow.pagination?.menuNavigation || {
     showBackButton: true,
@@ -214,11 +221,17 @@ export const ButtonFlowEditor: React.FC<ButtonFlowEditorProps> = ({
     flowStack.filter((b) => b.id === targetButton.id).length > 1;
 
   const saveFlow = async (updatedFlow: ButtonFlow) => {
-    const updatedFlows = {
-      ...(bot.buttonFlows || {}),
-      [targetButton.id]: updatedFlow,
-    };
-    await onUpdateBot({ buttonFlows: updatedFlows });
+    try {
+      setFlowError(null);
+      const updatedFlows = {
+        ...(bot.buttonFlows || {}),
+        [targetButton.id]: updatedFlow,
+      };
+      await onUpdateBot({ buttonFlows: updatedFlows });
+    } catch (err: any) {
+      setFlowError(err?.message || 'تعذر حفظ تغييرات التدفق، يرجى المحاولة مرة أخرى.');
+      throw err;
+    }
   };
 
   // Flow Mode change
@@ -293,6 +306,10 @@ export const ButtonFlowEditor: React.FC<ButtonFlowEditorProps> = ({
 
   // Ordered Flow Actions Handlers
   const handleAddFlowAction = async () => {
+    if (newActionType === 'jump_to_flow' && !newActionTargetFlow) {
+      setFlowError('يرجى اختيار التدفق الهدف أولاً عند استخدام إجراء "الانتقال إلى تدفق آخر".');
+      return;
+    }
     const existing = currentFlow.actions || [];
     const parsedPollOptions = newActionPollOptions
       .split(/\n|[,،]/)
@@ -436,58 +453,61 @@ export const ButtonFlowEditor: React.FC<ButtonFlowEditorProps> = ({
   };
 
   const handleDuplicateSubButton = async (subBtn: BotButton) => {
-    const { clonedButton, newFlows } = duplicateButtonWithFlow(bot, subBtn, 'btn_sub');
-    const nextPos = computeNextButtonPosition(subButtonsList, currentFlow.layoutSettings);
-    const positionedClone = {
-      ...clonedButton,
-      parentId: targetButton.id,
-      row: nextPos.row,
-      order: nextPos.order,
-    };
+    try {
+      setFlowError(null);
+      const { clonedButton, newFlows } = duplicateButtonWithFlow(bot, subBtn, 'btn_sub');
+      const nextPos = computeNextButtonPosition(subButtonsList, currentFlow.layoutSettings);
+      const positionedClone = {
+        ...clonedButton,
+        parentId: targetButton.id,
+        row: nextPos.row,
+        order: nextPos.order,
+      };
 
-    const updatedFlows: Record<string, ButtonFlow> = {
-      ...(bot.buttonFlows || {}),
-      ...newFlows,
-      [targetButton.id]: {
-        ...currentFlow,
-        subButtons: [...subButtonsList, positionedClone],
-      },
-    };
-    await onUpdateBot({ buttonFlows: updatedFlows });
+      const updatedFlows: Record<string, ButtonFlow> = {
+        ...(bot.buttonFlows || {}),
+        ...newFlows,
+        [targetButton.id]: {
+          ...currentFlow,
+          subButtons: [...subButtonsList, positionedClone],
+        },
+      };
+      await onUpdateBot({ buttonFlows: updatedFlows });
+    } catch (err: any) {
+      setFlowError(err?.message || 'تعذر تكرار الزر الفرعي.');
+    }
   };
 
   const handleDeleteSubButtonConfirm = async () => {
     if (!subBtnToDelete) return;
-    const updatedList = (currentFlow.subButtons || []).filter(
-      (b) => b.id !== subBtnToDelete.id
-    );
+    try {
+      setFlowError(null);
+      const updatedList = (currentFlow.subButtons || []).filter(
+        (b) => b.id !== subBtnToDelete.id
+      );
 
-    const updatedFlows = { ...(bot.buttonFlows || {}) };
-    const idsToRemove = collectDescendantButtonIds(updatedFlows, subBtnToDelete.id);
-    idsToRemove.forEach((id) => delete updatedFlows[id]);
+      const updatedFlows = { ...(bot.buttonFlows || {}) };
+      const idsToRemove = collectDescendantButtonIds(updatedFlows, subBtnToDelete.id);
+      idsToRemove.forEach((id) => delete updatedFlows[id]);
 
-    updatedFlows[targetButton.id] = {
-      ...currentFlow,
-      subButtons: updatedList,
-    };
+      updatedFlows[targetButton.id] = {
+        ...currentFlow,
+        subButtons: updatedList,
+      };
 
-    await onUpdateBot({ buttonFlows: updatedFlows });
-    setSubBtnToDelete(null);
+      await onUpdateBot({ buttonFlows: updatedFlows });
+      setSubBtnToDelete(null);
+    } catch (err: any) {
+      setFlowError(err?.message || 'تعذر حذف الزر الفرعي.');
+      setSubBtnToDelete(null);
+    }
   };
 
   const handleMoveSubButton = async (btnId: string, direction: 'up' | 'down') => {
     const list = [...(currentFlow.subButtons || [])];
-    const index = list.findIndex((b) => b.id === btnId);
-    if (index === -1) return;
-
-    if (direction === 'up' && index > 0) {
-      [list[index], list[index - 1]] = [list[index - 1], list[index]];
-    } else if (direction === 'down' && index < list.length - 1) {
-      [list[index], list[index + 1]] = [list[index + 1], list[index]];
-    }
-
-    const normalized = list.map((b, idx) => ({ ...b, order: idx }));
-    await saveFlow({ ...currentFlow, subButtons: normalized });
+    const reordered = moveButtonVisualOrder(list, btnId, direction);
+    if (reordered === list) return;
+    await saveFlow({ ...currentFlow, subButtons: reordered });
   };
 
   const handleDragStart = (e: React.DragEvent, id: string) => {
@@ -508,14 +528,9 @@ export const ButtonFlowEditor: React.FC<ButtonFlowEditorProps> = ({
     if (!sourceId || sourceId === targetId) return;
 
     const list = [...(currentFlow.subButtons || [])];
-    const sourceIndex = list.findIndex((b) => b.id === sourceId);
-    const targetIndex = list.findIndex((b) => b.id === targetId);
-    if (sourceIndex === -1 || targetIndex === -1) return;
-
-    const [moved] = list.splice(sourceIndex, 1);
-    list.splice(targetIndex, 0, moved);
-    const normalized = list.map((b, idx) => ({ ...b, order: idx }));
-    await saveFlow({ ...currentFlow, subButtons: normalized });
+    const reordered = reorderButtonsPreservingSlots(list, sourceId, targetId);
+    if (reordered === list) return;
+    await saveFlow({ ...currentFlow, subButtons: reordered });
   };
 
   const handleUpdateMenuNav = async (patch: Partial<MenuNavigationConfig>) => {
@@ -542,19 +557,29 @@ export const ButtonFlowEditor: React.FC<ButtonFlowEditorProps> = ({
     });
   };
 
-  const availableFlows = Object.values(bot.buttonFlows || {}).map((f) => ({
-    id: f.buttonId,
-    title:
-      bot.inlineButtons?.find((b) => b.id === f.buttonId)?.text ||
-      bot.replyButtons?.find((b) => b.id === f.buttonId)?.text ||
-      f.buttonId,
-  }));
+  const availableFlows = collectAllFlowTargets(bot);
 
   const nextSubPos = computeNextButtonPosition(subButtonsList, currentFlow.layoutSettings);
   const hasReplySubs = subButtonsList.some((b) => b.type === 'reply');
 
   return (
     <div className="space-y-6" dir="rtl">
+      {flowError && (
+        <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{flowError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setFlowError(null)}
+            className="underline cursor-pointer shrink-0"
+          >
+            إغلاق
+          </button>
+        </div>
+      )}
+
       {/* Header & Unlimited Depth Breadcrumb Stack */}
       <div className="bg-white dark:bg-slate-900/60 border border-sky-200/80 dark:border-slate-800 rounded-2xl p-5 space-y-3 shadow-[0_2px_14px_-4px_rgba(14,116,144,0.08)] dark:shadow-sm">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">

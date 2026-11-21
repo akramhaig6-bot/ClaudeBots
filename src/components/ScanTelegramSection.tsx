@@ -186,18 +186,21 @@ export const ScanTelegramSection: React.FC<ScanTelegramSectionProps> = ({
     return selectedBot?.blueprintJson || '';
   }, [editableJsonOverride, selectedBot?.blueprintJson]);
 
+  const jsonParseResult = useMemo(() => {
+    if (!activeJsonText.trim()) return { valid: false, error: undefined, blueprint: undefined };
+    return parseBotDesignJson(activeJsonText);
+  }, [activeJsonText]);
+
   const parsedBlueprint = useMemo(() => {
-    if (!activeJsonText.trim()) return null;
-    const res = parseBotDesignJson(activeJsonText);
-    if (!res.valid || !res.blueprint) return null;
+    if (!jsonParseResult.valid || !jsonParseResult.blueprint) return null;
     if (deployBotName.trim()) {
       return {
-        ...res.blueprint,
+        ...jsonParseResult.blueprint,
         name: deployBotName.trim(),
       };
     }
-    return res.blueprint;
-  }, [activeJsonText, deployBotName]);
+    return jsonParseResult.blueprint;
+  }, [jsonParseResult, deployBotName]);
 
   const previewBot = useMemo(
     () => createPreviewBotFromBlueprint(parsedBlueprint || selectedBot?.blueprint),
@@ -370,6 +373,8 @@ export const ScanTelegramSection: React.FC<ScanTelegramSectionProps> = ({
       setStatus(next);
       setAuthError(null);
       setAuthSuccess(null);
+    } catch (err: any) {
+      setAuthError(err?.message || 'تعذر قطع الاتصال بحساب تيليجرام.');
     } finally {
       setIsAuthBusy(false);
     }
@@ -672,6 +677,8 @@ export const ScanTelegramSection: React.FC<ScanTelegramSectionProps> = ({
         }
         return filtered;
       });
+    } catch (err: any) {
+      setInteractionError(err?.message || 'تعذر حذف سجل البوت الممسوح.');
     } finally {
       setBotKeyToDelete(null);
     }
@@ -696,13 +703,20 @@ export const ScanTelegramSection: React.FC<ScanTelegramSectionProps> = ({
     a.href = url;
     a.download = `${selectedBot?.botKey || 'scanned_bot'}.json`;
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const handleDeployWithToken = async () => {
     setDeployError(null);
     setDeploySuccess(null);
     setDeployedBot(null);
+
+    if (editableJsonOverride !== null && !parsedBlueprint) {
+      setDeployError(
+        jsonParseResult.error || 'كود JSON المعدّل يحتوي على خطأ في الصيغة. صححه أولاً أو أعد الضبط للنسخة المزامنة.'
+      );
+      return;
+    }
 
     const blueprint = parsedBlueprint || selectedBot?.blueprint;
     if (!blueprint) {
@@ -738,6 +752,13 @@ export const ScanTelegramSection: React.FC<ScanTelegramSectionProps> = ({
     setDeployError(null);
     setDeploySuccess(null);
     setDeployedBot(null);
+
+    if (editableJsonOverride !== null && !parsedBlueprint) {
+      setDeployError(
+        jsonParseResult.error || 'كود JSON المعدّل يحتوي على خطأ في الصيغة. صححه أولاً أو أعد الضبط للنسخة المزامنة.'
+      );
+      return;
+    }
 
     const blueprint = parsedBlueprint || selectedBot?.blueprint;
     if (!blueprint) {
@@ -1860,6 +1881,14 @@ export const ScanTelegramSection: React.FC<ScanTelegramSectionProps> = ({
                         onChange={(e) => setEditableJsonOverride(e.target.value)}
                         className="w-full px-3.5 py-3 text-xs font-mono bg-[#F5F9FD] dark:bg-slate-950 border border-sky-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-hidden focus:ring-2 focus:ring-sky-500/40"
                       />
+                      {editableJsonOverride !== null && !jsonParseResult.valid && jsonParseResult.error && (
+                        <div
+                          role="alert"
+                          className="mt-2 p-2.5 rounded-lg bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/25 text-rose-700 dark:text-rose-300 text-xs"
+                        >
+                          {jsonParseResult.error}
+                        </div>
+                      )}
                       {editableJsonOverride !== null && (
                         <button
                           type="button"

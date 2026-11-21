@@ -25,13 +25,18 @@ export const BotList: React.FC<BotListProps> = ({
 }) => {
   const [botToDelete, setBotToDelete] = useState<BotConfig | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [exportedBotId, setExportedBotId] = useState<string | null>(null);
 
   const handleDeleteConfirm = async () => {
     if (!botToDelete) return;
     try {
       setIsDeleting(true);
+      setDeleteError(null);
       await onDeleteBot(botToDelete.id);
+      setBotToDelete(null);
+    } catch (err: any) {
+      setDeleteError(err?.message || 'تعذر حذف البوت، يرجى المحاولة مرة أخرى.');
       setBotToDelete(null);
     } finally {
       setIsDeleting(false);
@@ -143,6 +148,20 @@ export const BotList: React.FC<BotListProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Delete Error Alert */}
+      {deleteError && (
+        <div className="mb-6 p-3.5 rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs flex items-center justify-between gap-2">
+          <span>{deleteError}</span>
+          <button
+            type="button"
+            onClick={() => setDeleteError(null)}
+            className="text-rose-600 dark:text-rose-400 underline cursor-pointer shrink-0"
+          >
+            إغلاق
+          </button>
+        </div>
+      )}
 
       {/* Grid of bots */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -285,8 +304,11 @@ export const BotList: React.FC<BotListProps> = ({
         message={`هل أنت متأكد من رغبتك في حذف البوت "${botToDelete?.name}" نهائياً؟ سيتم إيقاف الربط وحذف جميع الأزرار والتدفقات المرتبطة به.`}
         confirmLabel={isDeleting ? 'جاري الحذف...' : 'نعم، احذف البوت'}
         cancelLabel="إلغاء"
+        isLoading={isDeleting}
         onConfirm={handleDeleteConfirm}
-        onCancel={() => setBotToDelete(null)}
+        onCancel={() => {
+          if (!isDeleting) setBotToDelete(null);
+        }}
       />
     </div>
   );

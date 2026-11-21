@@ -11,6 +11,7 @@ import {
   LayoutGrid,
   Copy,
   Keyboard,
+  AlertCircle,
 } from 'lucide-react';
 import {
   BotButton,
@@ -21,10 +22,13 @@ import {
 } from '../types/bot';
 import { ConfirmModal } from './ConfirmModal';
 import {
+  collectAllFlowTargets,
   collectDescendantButtonIds,
   computeNextButtonPosition,
   duplicateButtonWithFlow,
   getButtonColorClasses,
+  moveButtonVisualOrder,
+  sortButtonsVisually,
 } from '../utils/telegramFormatters';
 import { PaginationSettingsModal } from './PaginationSettingsModal';
 import { RowArrangerModal } from './RowArrangerModal';
@@ -50,6 +54,7 @@ export const ButtonsSection: React.FC<ButtonsSectionProps> = ({
   const [isPaginationModalOpen, setIsPaginationModalOpen] = useState(false);
   const [isRowArrangerOpen, setIsRowArrangerOpen] = useState(false);
   const [showReplySettings, setShowReplySettings] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const resetForm = () => {
     setIsAdding(false);
@@ -126,50 +131,61 @@ export const ButtonsSection: React.FC<ButtonsSectionProps> = ({
   };
 
   const handleDuplicateButton = async (btn: BotButton) => {
-    const { clonedButton, newFlows } = duplicateButtonWithFlow(bot, btn, 'btn');
-    const isInline = clonedButton.type === 'inline';
-    const currentList = isInline ? [...(bot.inlineButtons || [])] : [...(bot.replyButtons || [])];
-    const nextPos = computeNextButtonPosition(
-      currentList,
-      isInline ? bot.inlineLayoutSettings : bot.replyLayoutSettings
-    );
-    const positionedClone = { ...clonedButton, row: nextPos.row, order: nextPos.order };
+    try {
+      setActionError(null);
+      const { clonedButton, newFlows } = duplicateButtonWithFlow(bot, btn, 'btn');
+      const isInline = clonedButton.type === 'inline';
+      const currentList = isInline ? [...(bot.inlineButtons || [])] : [...(bot.replyButtons || [])];
+      const nextPos = computeNextButtonPosition(
+        currentList,
+        isInline ? bot.inlineLayoutSettings : bot.replyLayoutSettings
+      );
+      const positionedClone = { ...clonedButton, row: nextPos.row, order: nextPos.order };
 
-    await onUpdateBot({
-      ...(isInline
-        ? { inlineButtons: [...currentList, positionedClone] }
-        : { replyButtons: [...currentList, positionedClone] }),
-      buttonFlows: {
-        ...(bot.buttonFlows || {}),
-        ...newFlows,
-      },
-    });
+      await onUpdateBot({
+        ...(isInline
+          ? { inlineButtons: [...currentList, positionedClone] }
+          : { replyButtons: [...currentList, positionedClone] }),
+        buttonFlows: {
+          ...(bot.buttonFlows || {}),
+          ...newFlows,
+        },
+      });
+    } catch (err: any) {
+      setActionError(err?.message || 'تعذر تكرار الزر، يرجى المحاولة مرة أخرى.');
+    }
   };
 
   const handleDeleteConfirm = async () => {
     if (!buttonToDelete) return;
-    const isInline = buttonToDelete.type === 'inline';
-    const list = isInline ? bot.inlineButtons || [] : bot.replyButtons || [];
-    const updatedList = list.filter((b) => b.id !== buttonToDelete.id);
+    try {
+      setActionError(null);
+      const isInline = buttonToDelete.type === 'inline';
+      const list = isInline ? bot.inlineButtons || [] : bot.replyButtons || [];
+      const updatedList = list.filter((b) => b.id !== buttonToDelete.id);
 
-    // Cycle-safe cascading cleanup of all nested descendant flows
-    const updatedFlows = { ...(bot.buttonFlows || {}) };
-    const idsToRemove = collectDescendantButtonIds(updatedFlows, buttonToDelete.id);
-    idsToRemove.forEach((id) => delete updatedFlows[id]);
+      // Cycle-safe cascading cleanup of all nested descendant flows
+      const updatedFlows = { ...(bot.buttonFlows || {}) };
+      const idsToRemove = collectDescendantButtonIds(updatedFlows, buttonToDelete.id);
+      idsToRemove.forEach((id) => delete updatedFlows[id]);
 
-    if (isInline) {
-      await onUpdateBot({
-        inlineButtons: updatedList,
-        buttonFlows: updatedFlows,
-      });
-    } else {
-      await onUpdateBot({
-        replyButtons: updatedList,
-        buttonFlows: updatedFlows,
-      });
+      if (isInline) {
+        await onUpdateBot({
+          inlineButtons: updatedList,
+          buttonFlows: updatedFlows,
+        });
+      } else {
+        await onUpdateBot({
+          replyButtons: updatedList,
+          buttonFlows: updatedFlows,
+        });
+      }
+
+      setButtonToDelete(null);
+    } catch (err: any) {
+      setActionError(err?.message || 'تعذر حذف الزر، يرجى المحاولة مرة أخرى.');
+      setButtonToDelete(null);
     }
-
-    setButtonToDelete(null);
   };
 
   const handleMoveButton = async (btnId: string, direction: 'up' | 'down') => {
@@ -177,25 +193,24 @@ export const ButtonsSection: React.FC<ButtonsSectionProps> = ({
       activeTab === 'inline'
         ? [...(bot.inlineButtons || [])]
         : [...(bot.replyButtons || [])];
-    const index = list.findIndex((b) => b.id === btnId);
-    if (index === -1) return;
+    const reordered = moveButtonVisualOrder(list, btnId, direction);
+    if (reordered === list) return;
 
-    if (direction === 'up' && index > 0) {
-      [list[index], list[index - 1]] = [list[index - 1], list[index]];
-    } else if (direction === 'down' && index < list.length - 1) {
-      [list[index], list[index + 1]] = [list[index + 1], list[index]];
-    }
-
-    const normalized = list.map((b, idx) => ({ ...b, order: idx }));
-    if (activeTab === 'inline') {
-      await onUpdateBot({ inlineButtons: normalized });
-    } else {
-      await onUpdateBot({ replyButtons: normalized });
+    try {
+      setActionError(null);
+      if (activeTab === 'inline') {
+        await onUpdateBot({ inlineButtons: reordered });
+      } else {
+        await onUpdateBot({ replyButtons: reordered });
+      }
+    } catch (err: any) {
+      setActionError(err?.message || 'تعذر حفظ ترتيب الأزرار.');
     }
   };
 
-  const currentButtons =
-    activeTab === 'inline' ? bot.inlineButtons || [] : bot.replyButtons || [];
+  const currentButtons = sortButtonsVisually(
+    activeTab === 'inline' ? bot.inlineButtons || [] : bot.replyButtons || []
+  );
 
   const currentPagination: PaginationConfig | undefined =
     activeTab === 'inline' ? bot.inlinePagination : bot.replyPagination;
@@ -207,13 +222,7 @@ export const ButtonsSection: React.FC<ButtonsSectionProps> = ({
     activeTab === 'inline' ? bot.inlineLayoutSettings : bot.replyLayoutSettings
   );
 
-  const availableFlows = Object.values(bot.buttonFlows || {}).map((f) => ({
-    id: f.buttonId,
-    title:
-      bot.inlineButtons?.find((b) => b.id === f.buttonId)?.text ||
-      bot.replyButtons?.find((b) => b.id === f.buttonId)?.text ||
-      f.buttonId,
-  }));
+  const availableFlows = collectAllFlowTargets(bot);
 
   const describeAction = (btn: BotButton, flow?: ButtonFlow) => {
     switch (btn.actionType) {
@@ -482,6 +491,22 @@ export const ButtonsSection: React.FC<ButtonsSectionProps> = ({
             )}
           </div>
         </div>
+
+        {actionError && (
+          <div className="mb-4 p-3 rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{actionError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActionError(null)}
+              className="underline cursor-pointer shrink-0"
+            >
+              إغلاق
+            </button>
+          </div>
+        )}
 
         {currentButtons.length === 0 ? (
           <div className="text-center py-8 px-4 bg-[#F5F9FD] dark:bg-slate-950/40 border border-sky-200/75 dark:border-slate-800/80 rounded-xl">

@@ -56,6 +56,7 @@ import {
 import { MediaUploader } from './MediaUploader';
 import { MessageOptionsPanel } from './MessageOptionsPanel';
 import {
+  collectAllFlowTargets,
   getButtonColorClasses,
   getUtf8ByteLength,
   validateInlineButton,
@@ -140,6 +141,7 @@ export const UnifiedButtonForm: React.FC<UnifiedButtonFormProps> = ({
   nextPosition,
   parentId = null,
   allFlows,
+  bot,
   onCancel,
   onSave,
 }) => {
@@ -212,6 +214,8 @@ export const UnifiedButtonForm: React.FC<UnifiedButtonFormProps> = ({
   const [flowActions, setFlowActions] = useState<FlowAction[]>(existingFlow?.actions || []);
   const [newActionType, setNewActionType] = useState<FlowActionType>('send_message');
   const [newActionText, setNewActionText] = useState('');
+  const [newActionTargetFlow, setNewActionTargetFlow] = useState('');
+  const [newActionTargetPage, setNewActionTargetPage] = useState(0);
   const [newActionShowAlert, setNewActionShowAlert] = useState(true);
   const [newActionChatAction, setNewActionChatAction] = useState<ChatActionKind>('typing');
   const [newActionReactionEmoji, setNewActionReactionEmoji] = useState('👍');
@@ -220,6 +224,14 @@ export const UnifiedButtonForm: React.FC<UnifiedButtonFormProps> = ({
   const [newActionPollOptions, setNewActionPollOptions] = useState('نعم\nلا');
   const [newActionChecklistTitle, setNewActionChecklistTitle] = useState('');
   const [newActionChecklistTasks, setNewActionChecklistTasks] = useState('مهمة 1\nمهمة 2');
+
+  const availableFlowTargets = useMemo(() => {
+    if (bot) return collectAllFlowTargets(bot);
+    return Object.values(allFlows || {}).map((f) => ({
+      id: f.buttonId,
+      title: f.buttonId,
+    }));
+  }, [bot, allFlows]);
 
   // Child buttons state
   const [childButtons, setChildButtons] = useState<BotButton[]>(
@@ -329,6 +341,12 @@ export const UnifiedButtonForm: React.FC<UnifiedButtonFormProps> = ({
   const callbackBytes = getUtf8ByteLength(callbackData.trim() || buttonToEdit?.id || '');
 
   const handleAddAction = () => {
+    if (newActionType === 'jump_to_flow' && !newActionTargetFlow) {
+      setFormError('يرجى اختيار التدفق الهدف أولاً عند إضافة إجراء الانتقال إلى تدفق آخر.');
+      return;
+    }
+    setFormError(null);
+
     const parsedPollOptions = newActionPollOptions
       .split(/\n|[,،]/)
       .map((s) => s.trim())
@@ -340,6 +358,12 @@ export const UnifiedButtonForm: React.FC<UnifiedButtonFormProps> = ({
 
     const config: FlowAction['config'] = {
       ...(newActionText.trim() ? { text: newActionText.trim() } : {}),
+      ...(newActionType === 'jump_to_flow' && newActionTargetFlow
+        ? { targetFlowId: newActionTargetFlow }
+        : {}),
+      ...(newActionType === 'jump_to_page'
+        ? { targetPage: Math.max(0, Number(newActionTargetPage) || 0) }
+        : {}),
       ...(newActionType === 'callback_alert' ? { showAlert: newActionShowAlert } : {}),
       ...(newActionType === 'send_chat_action' ? { chatAction: newActionChatAction } : {}),
       ...(newActionType === 'set_reaction'
@@ -523,7 +547,6 @@ export const UnifiedButtonForm: React.FC<UnifiedButtonFormProps> = ({
   ];
 
   const availableActions = buttonType === 'inline' ? INLINE_ACTIONS : REPLY_ACTIONS;
-  const availableFlowIds = allFlows ? Object.keys(allFlows) : [];
 
   return (
     <div
@@ -1166,6 +1189,33 @@ export const UnifiedButtonForm: React.FC<UnifiedButtonFormProps> = ({
                         </option>
                       ))}
                     </select>
+                    {newActionType === 'jump_to_flow' && (
+                      <select
+                        value={newActionTargetFlow}
+                        onChange={(e) => setNewActionTargetFlow(e.target.value)}
+                        className="bg-[#F5F9FD] dark:bg-slate-950 border border-sky-200 dark:border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200 max-w-[200px]"
+                      >
+                        <option value="">اختر التدفق الهدف...</option>
+                        {availableFlowTargets.map((f) => (
+                          <option key={f.id} value={f.id}>
+                            {f.title}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    {newActionType === 'jump_to_page' && (
+                      <input
+                        type="number"
+                        min={1}
+                        value={newActionTargetPage + 1}
+                        onChange={(e) =>
+                          setNewActionTargetPage(Math.max(0, (parseInt(e.target.value, 10) || 1) - 1))
+                        }
+                        className="w-20 bg-[#F5F9FD] dark:bg-slate-950 border border-sky-200 dark:border-slate-800 rounded-lg px-2 py-1.5 text-xs text-slate-900 dark:text-slate-100 font-mono"
+                        placeholder="صفحة"
+                        aria-label="رقم الصفحة الهدف"
+                      />
+                    )}
                     {newActionType === 'send_chat_action' && (
                       <select
                         value={newActionChatAction}
@@ -1333,9 +1383,9 @@ export const UnifiedButtonForm: React.FC<UnifiedButtonFormProps> = ({
                     </div>
                   )}
 
-                  {newActionType === 'jump_to_flow' && availableFlowIds.length > 0 && (
-                    <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                      ملاحظة: يمكنك ضبط معرّف التدفق المستهدف لاحقاً من لوحة الإجراءات الكاملة داخل محرر التدفق.
+                  {newActionType === 'jump_to_flow' && availableFlowTargets.length === 0 && (
+                    <p className="text-[10px] text-amber-600 dark:text-amber-400">
+                      لا توجد تدفقات أخرى منشأة حالياً. أنشئ زراً بتدفق أولاً لتتمكن من اختياره هنا.
                     </p>
                   )}
                 </div>

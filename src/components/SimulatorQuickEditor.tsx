@@ -6,6 +6,7 @@ import {
   Plus,
   Check,
   Copy,
+  AlertCircle,
 } from 'lucide-react';
 import {
   BotButton,
@@ -72,6 +73,8 @@ export const SimulatorQuickEditor: React.FC<SimulatorQuickEditorProps> = ({
   const [msgText, setMsgText] = useState(currentFlow.message?.text || '');
   const [skipMessage, setSkipMessage] = useState(Boolean(currentFlow.message?.skipMessage));
   const [isSavingMsg, setIsSavingMsg] = useState(false);
+  const [isSubBusy, setIsSubBusy] = useState(false);
+  const [quickError, setQuickError] = useState<string | null>(null);
   const [savedFeedback, setSavedFeedback] = useState<'btn' | 'msg' | null>(null);
 
   const flashSavedFeedback = (kind: 'btn' | 'msg') => {
@@ -101,13 +104,18 @@ export const SimulatorQuickEditor: React.FC<SimulatorQuickEditorProps> = ({
     setSkipMessage(Boolean(f?.message?.skipMessage));
     setSubType(button.type);
     setIsAddingSub(false);
+    setQuickError(null);
   }, [button.id]);
 
   // Save changes to the button itself (handles top-level inline/reply or nested sub-buttons)
   const handleSaveButtonInfo = async () => {
     const trimmed = btnText.trim();
-    if (!trimmed) return;
+    if (!trimmed) {
+      setQuickError('يرجى كتابة اسم الزر.');
+      return;
+    }
 
+    setQuickError(null);
     setIsSavingBtn(true);
     try {
       const updatedStyle = btnColor !== 'default' ? (btnColor as ButtonStyle) : undefined;
@@ -169,6 +177,8 @@ export const SimulatorQuickEditor: React.FC<SimulatorQuickEditorProps> = ({
           flashSavedFeedback('btn');
         }
       }
+    } catch (err: any) {
+      setQuickError(err?.message || 'تعذر حفظ تعديلات الزر.');
     } finally {
       setIsSavingBtn(false);
     }
@@ -176,6 +186,7 @@ export const SimulatorQuickEditor: React.FC<SimulatorQuickEditorProps> = ({
 
   // Save flow message (optional / skippable, NO forced default)
   const handleSaveFlowMessage = async () => {
+    setQuickError(null);
     setIsSavingMsg(true);
     try {
       const trimmed = msgText.trim();
@@ -194,6 +205,8 @@ export const SimulatorQuickEditor: React.FC<SimulatorQuickEditorProps> = ({
         },
       });
       flashSavedFeedback('msg');
+    } catch (err: any) {
+      setQuickError(err?.message || 'تعذر حفظ رسالة التدفق.');
     } finally {
       setIsSavingMsg(false);
     }
@@ -201,99 +214,133 @@ export const SimulatorQuickEditor: React.FC<SimulatorQuickEditorProps> = ({
 
   // Update media list
   const handleMediaChange = async (newMedia: MediaItem[]) => {
-    const updatedFlow: ButtonFlow = {
-      ...currentFlow,
-      media: newMedia,
-    };
-    await onUpdateBot({
-      buttonFlows: {
-        ...(bot.buttonFlows || {}),
-        [button.id]: updatedFlow,
-      },
-    });
+    setQuickError(null);
+    try {
+      const updatedFlow: ButtonFlow = {
+        ...currentFlow,
+        media: newMedia,
+      };
+      await onUpdateBot({
+        buttonFlows: {
+          ...(bot.buttonFlows || {}),
+          [button.id]: updatedFlow,
+        },
+      });
+    } catch (err: any) {
+      setQuickError(err?.message || 'تعذر تحديث وسائط التدفق.');
+    }
   };
 
   // Add new sub-button with optional companion message (no forced Arabic default)
   const handleAddSubButton = async () => {
     const trimmed = subText.trim();
-    if (!trimmed) return;
+    if (!trimmed) {
+      setQuickError('يرجى إدخال اسم الزر الفرعي أولاً.');
+      return;
+    }
 
-    const existingSubs = currentFlow.subButtons || [];
-    const nextPos = computeNextButtonPosition(existingSubs, currentFlow.layoutSettings);
+    setQuickError(null);
+    setIsSubBusy(true);
+    try {
+      const existingSubs = currentFlow.subButtons || [];
+      const nextPos = computeNextButtonPosition(existingSubs, currentFlow.layoutSettings);
 
-    const newSubBtn: BotButton = {
-      id: `subbtn_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-      text: trimmed,
-      type: subType,
-      actionType: 'flow',
-      style: subColor !== 'default' ? (subColor as ButtonStyle) : undefined,
-      color: subColor,
-      parentId: button.id,
-      row: nextPos.row,
-      order: nextPos.order,
-    };
+      const newSubBtn: BotButton = {
+        id: `subbtn_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+        text: trimmed,
+        type: subType,
+        actionType: 'flow',
+        style: subColor !== 'default' ? (subColor as ButtonStyle) : undefined,
+        color: subColor,
+        parentId: button.id,
+        row: nextPos.row,
+        order: nextPos.order,
+      };
 
-    const updatedFlow: ButtonFlow = {
-      ...currentFlow,
-      subButtons: [...existingSubs, newSubBtn],
-    };
+      const updatedFlow: ButtonFlow = {
+        ...currentFlow,
+        subButtons: [...existingSubs, newSubBtn],
+      };
 
-    const trimmedSubMsg = subMsg.trim();
-    const newSubFlow: ButtonFlow = {
-      id: `flow_${newSubBtn.id}`,
-      buttonId: newSubBtn.id,
-      parentId: button.id,
-      message: trimmedSubMsg ? { text: trimmedSubMsg, isSaved: true } : null,
-      media: [],
-      subButtons: [],
-    };
+      const trimmedSubMsg = subMsg.trim();
+      const newSubFlow: ButtonFlow = {
+        id: `flow_${newSubBtn.id}`,
+        buttonId: newSubBtn.id,
+        parentId: button.id,
+        message: trimmedSubMsg ? { text: trimmedSubMsg, isSaved: true } : null,
+        media: [],
+        subButtons: [],
+      };
 
-    await onUpdateBot({
-      buttonFlows: {
-        ...(bot.buttonFlows || {}),
-        [button.id]: updatedFlow,
-        [newSubBtn.id]: newSubFlow,
-      },
-    });
+      await onUpdateBot({
+        buttonFlows: {
+          ...(bot.buttonFlows || {}),
+          [button.id]: updatedFlow,
+          [newSubBtn.id]: newSubFlow,
+        },
+      });
 
-    setSubText('');
-    setSubMsg('');
-    setIsAddingSub(false);
+      setSubText('');
+      setSubMsg('');
+      setIsAddingSub(false);
+    } catch (err: any) {
+      setQuickError(err?.message || 'تعذر إضافة الزر الفرعي.');
+    } finally {
+      setIsSubBusy(false);
+    }
   };
 
   const handleDuplicateSubButton = async (subBtn: BotButton) => {
-    const { clonedButton, newFlows } = duplicateButtonWithFlow(bot, subBtn, 'subbtn');
-    const existingSubs = currentFlow.subButtons || [];
-    const nextPos = computeNextButtonPosition(existingSubs, currentFlow.layoutSettings);
-    const positionedClone = {
-      ...clonedButton,
-      parentId: button.id,
-      row: nextPos.row,
-      order: nextPos.order,
-    };
-    await onUpdateBot({
-      buttonFlows: {
-        ...(bot.buttonFlows || {}),
-        ...newFlows,
-        [button.id]: {
-          ...currentFlow,
-          subButtons: [...existingSubs, positionedClone],
+    if (isSubBusy) return;
+    setQuickError(null);
+    setIsSubBusy(true);
+    try {
+      const { clonedButton, newFlows } = duplicateButtonWithFlow(bot, subBtn, 'subbtn');
+      const existingSubs = currentFlow.subButtons || [];
+      const nextPos = computeNextButtonPosition(existingSubs, currentFlow.layoutSettings);
+      const positionedClone = {
+        ...clonedButton,
+        parentId: button.id,
+        row: nextPos.row,
+        order: nextPos.order,
+      };
+      await onUpdateBot({
+        buttonFlows: {
+          ...(bot.buttonFlows || {}),
+          ...newFlows,
+          [button.id]: {
+            ...currentFlow,
+            subButtons: [...existingSubs, positionedClone],
+          },
         },
-      },
-    });
+      });
+    } catch (err: any) {
+      setQuickError(err?.message || 'تعذر تكرار الزر الفرعي.');
+    } finally {
+      setIsSubBusy(false);
+    }
   };
 
   const handleDeleteSubButton = async (subBtnId: string) => {
-    const updatedFlows = { ...(bot.buttonFlows || {}) };
-    const idsToRemove = collectDescendantButtonIds(updatedFlows, subBtnId);
-    idsToRemove.forEach((id) => delete updatedFlows[id]);
+    if (isSubBusy) return;
+    setQuickError(null);
+    setIsSubBusy(true);
+    try {
+      const updatedFlows = { ...(bot.buttonFlows || {}) };
+      const idsToRemove = collectDescendantButtonIds(updatedFlows, subBtnId);
+      idsToRemove.forEach((id) => delete updatedFlows[id]);
 
-    updatedFlows[button.id] = {
-      ...currentFlow,
-      subButtons: (currentFlow.subButtons || []).filter((b) => b.id !== subBtnId),
-    };
+      updatedFlows[button.id] = {
+        ...currentFlow,
+        subButtons: (currentFlow.subButtons || []).filter((b) => b.id !== subBtnId),
+      };
 
-    await onUpdateBot({ buttonFlows: updatedFlows });
+      await onUpdateBot({ buttonFlows: updatedFlows });
+    } catch (err: any) {
+      setQuickError(err?.message || 'تعذر حذف الزر الفرعي.');
+    } finally {
+      setIsSubBusy(false);
+    }
   };
 
   return (
@@ -405,6 +452,26 @@ export const SimulatorQuickEditor: React.FC<SimulatorQuickEditorProps> = ({
           أزرار فرعية ({currentFlow.subButtons?.length || 0})
         </button>
       </div>
+
+      {quickError && (
+        <div
+          role="alert"
+          className="mb-3 p-2 rounded-lg bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-[11px] flex items-center justify-between gap-2"
+        >
+          <span className="flex items-center gap-1.5">
+            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+            <span>{quickError}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setQuickError(null)}
+            className="p-0.5 hover:opacity-75 cursor-pointer"
+            aria-label="إغلاق التنبيه"
+          >
+            <X className="w-3 h-3" />
+          </button>
+        </div>
+      )}
 
       {/* Tab Content: Basic Button Info */}
       {activeTab === 'info' && (
@@ -541,20 +608,29 @@ export const SimulatorQuickEditor: React.FC<SimulatorQuickEditorProps> = ({
           )}
 
           <div className="flex items-center justify-between pt-1">
-            {currentFlow.message?.text && (
+            {(currentFlow.message?.text || currentFlow.message?.skipMessage) && (
               <button
                 type="button"
+                disabled={isSavingMsg}
                 onClick={async () => {
-                  setMsgText('');
-                  setSkipMessage(false);
-                  await onUpdateBot({
-                    buttonFlows: {
-                      ...(bot.buttonFlows || {}),
-                      [button.id]: { ...currentFlow, message: null },
-                    },
-                  });
+                  setQuickError(null);
+                  setIsSavingMsg(true);
+                  try {
+                    setMsgText('');
+                    setSkipMessage(false);
+                    await onUpdateBot({
+                      buttonFlows: {
+                        ...(bot.buttonFlows || {}),
+                        [button.id]: { ...currentFlow, message: null },
+                      },
+                    });
+                  } catch (err: any) {
+                    setQuickError(err?.message || 'تعذر حذف رسالة التدفق.');
+                  } finally {
+                    setIsSavingMsg(false);
+                  }
                 }}
-                className="text-[11px] text-rose-600 dark:text-rose-400 hover:underline cursor-pointer flex items-center gap-1"
+                className="text-[11px] text-rose-600 dark:text-rose-400 hover:underline disabled:opacity-50 cursor-pointer flex items-center gap-1"
               >
                 <Trash2 className="w-3 h-3" />
                 <span>حذف الرسالة</span>
@@ -675,9 +751,10 @@ export const SimulatorQuickEditor: React.FC<SimulatorQuickEditorProps> = ({
                   <button
                     type="button"
                     onClick={handleAddSubButton}
-                    className="px-3 py-1 text-[10px] font-bold text-white bg-sky-600 hover:bg-sky-500 rounded-md cursor-pointer"
+                    disabled={isSubBusy}
+                    className="px-3 py-1 text-[10px] font-bold text-white bg-sky-600 hover:bg-sky-500 disabled:opacity-50 rounded-md cursor-pointer"
                   >
-                    حفظ الزر وتدفقه
+                    {isSubBusy ? 'جاري الحفظ...' : 'حفظ الزر وتدفقه'}
                   </button>
                 </div>
               </div>

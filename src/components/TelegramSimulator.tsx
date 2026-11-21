@@ -51,6 +51,7 @@ import {
   findButtonById,
   LAYOUT_TEMPLATES,
   applyLayoutTemplate,
+  reorderButtonsPreservingSlots,
 } from '../utils/telegramFormatters';
 import { clampPage } from '../utils/pagination';
 import {
@@ -395,6 +396,8 @@ export const TelegramSimulator: React.FC<TelegramSimulatorProps> = ({
               action.config?.pollOptions && action.config.pollOptions.length >= 2
                 ? action.config.pollOptions
                 : ['نعم', 'لا'];
+            const resolvedCorrectIdx =
+              action.config?.pollCorrectOptionIndex ?? (action.config as any)?.pollCorrectOptionId;
             setMessages((prev) => [
               ...prev,
               {
@@ -405,7 +408,8 @@ export const TelegramSimulator: React.FC<TelegramSimulatorProps> = ({
                   options,
                   type: action.config?.pollType === 'quiz' ? 'quiz' : 'regular',
                   allowsMultiple: Boolean(action.config?.pollAllowsMultiple),
-                  correctIndex: action.config?.pollCorrectOptionIndex,
+                  correctIndex:
+                    typeof resolvedCorrectIdx === 'number' ? resolvedCorrectIdx : undefined,
                   explanation: action.config?.pollExplanation,
                   selectedIndices: [],
                 },
@@ -427,7 +431,10 @@ export const TelegramSimulator: React.FC<TelegramSimulatorProps> = ({
                 sender: 'bot',
                 checklist: {
                   title,
-                  tasks: taskTexts.map((t) => ({ text: t, done: false })),
+                  tasks: taskTexts.map((t: any) => ({
+                    text: typeof t === 'string' ? t : t?.text || String(t),
+                    done: false,
+                  })),
                 },
                 timestamp: nowTime(),
               },
@@ -479,13 +486,35 @@ export const TelegramSimulator: React.FC<TelegramSimulatorProps> = ({
             }
             break;
           case 'go_back':
-            handleInlineNav('nav:back', sourceMsgId);
+            if (sourceMsgId) {
+              handleInlineNav('nav:back', sourceMsgId);
+            } else if (replyBreadcrumbs.length > 0) {
+              const prev = replyBreadcrumbs[replyBreadcrumbs.length - 1];
+              setReplyBreadcrumbs((arr) => arr.slice(0, -1));
+              setReplyMenuId(prev.menuId);
+              setReplyPage(prev.page);
+            } else {
+              setReplyMenuId('main');
+              setReplyPage(0);
+            }
             return;
           case 'go_parent':
-            handleInlineNav('nav:parent', sourceMsgId);
+            if (sourceMsgId) {
+              handleInlineNav('nav:parent', sourceMsgId);
+            } else {
+              const parentId = findParentFlowId(bot, replyMenuId) || 'main';
+              setReplyMenuId(parentId);
+              setReplyPage(0);
+            }
             return;
           case 'go_home':
-            handleInlineNav('nav:main', sourceMsgId);
+            if (sourceMsgId) {
+              handleInlineNav('nav:main', sourceMsgId);
+            } else {
+              setReplyBreadcrumbs([]);
+              setReplyMenuId('main');
+              setReplyPage(0);
+            }
             return;
           case 'close_flow':
             if (sourceMsgId) {
@@ -987,16 +1016,14 @@ export const TelegramSimulator: React.FC<TelegramSimulatorProps> = ({
       targetType === 'inline'
         ? [...(bot.inlineButtons || [])]
         : [...(bot.replyButtons || [])];
-    const sourceIndex = list.findIndex((b) => b.id === sourceId);
-    const targetIndex = list.findIndex((b) => b.id === targetBtnId);
-    if (sourceIndex === -1 || targetIndex === -1) return;
+    const reordered = reorderButtonsPreservingSlots(list, sourceId, targetBtnId);
 
-    const [moved] = list.splice(sourceIndex, 1);
-    list.splice(targetIndex, 0, moved);
-    const reordered = list.map((b, idx) => ({ ...b, order: idx }));
-
-    if (targetType === 'inline') await onUpdateBot({ inlineButtons: reordered });
-    else await onUpdateBot({ replyButtons: reordered });
+    try {
+      if (targetType === 'inline') await onUpdateBot({ inlineButtons: reordered });
+      else await onUpdateBot({ replyButtons: reordered });
+    } catch (err: any) {
+      notifyAction(err?.message || 'تعذر حفظ ترتيب الأزرار الجديد');
+    }
   };
 
   const handleDropToNewRow = async (e: React.DragEvent, targetType: 'inline' | 'reply') => {
@@ -1011,12 +1038,18 @@ export const TelegramSimulator: React.FC<TelegramSimulatorProps> = ({
       targetType === 'inline'
         ? [...(bot.inlineButtons || [])]
         : [...(bot.replyButtons || [])];
-    const target = list.find((b) => b.id === sourceId);
-    if (!target) return;
+    if (!list.some((b) => b.id === sourceId)) return;
 
-    target.row = (target.row || 0) + 1;
-    if (targetType === 'inline') await onUpdateBot({ inlineButtons: list });
-    else await onUpdateBot({ replyButtons: list });
+    const maxRow = list.reduce((max, b) => Math.max(max, b.row ?? 0), -1);
+    const updatedList = list.map((b) =>
+      b.id === sourceId ? { ...b, row: maxRow + 1, order: 0 } : b
+    );
+    try {
+      if (targetType === 'inline') await onUpdateBot({ inlineButtons: updatedList });
+      else await onUpdateBot({ replyButtons: updatedList });
+    } catch (err: any) {
+      notifyAction(err?.message || 'تعذر نقل الزر إلى صف جديد');
+    }
   };
 
   const handleMoveButtonHorizontal = async (
@@ -1144,17 +1177,17 @@ export const TelegramSimulator: React.FC<TelegramSimulatorProps> = ({
 
   return (
     <div
-      className="flex flex-col h-full bg-white dark:bg-slate-900/60 border border-sky-200/80 dark:border-slate-800 rounded-2xl p-4 shadow-[0_2px_14px_-4px_rgba(14,116,144,0.08)] dark:shadow-sm"
+      className="flex flex-col h-full bg-white dark:bg-slate-900/60 border border-sky-200/80 dark:border-slate-800 rounded-2xl p-3 sm:p-4 shadow-[0_2px_14px_-4px_rgba(14,116,144,0.08)] dark:shadow-sm overflow-hidden"
       dir="rtl"
     >
       {/* Simulator Master Toolbar */}
       <div className="flex flex-col gap-2 pb-3 mb-3 border-b border-sky-200/80 dark:border-slate-800/80">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Smartphone className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-            <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100">محاكي ومحرر تيليجرام</h3>
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <Smartphone className="w-4 h-4 shrink-0 text-sky-600 dark:text-sky-400" />
+            <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">محاكي ومحرر تيليجرام</h3>
             <span
-              className={`px-2 py-0.5 rounded-full text-[10px] border font-medium ${
+              className={`px-2 py-0.5 rounded-full text-[10px] border font-medium shrink-0 ${
                 simulatorMode === 'design'
                   ? 'bg-sky-50 dark:bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-500/30'
                   : 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'
@@ -1164,7 +1197,7 @@ export const TelegramSimulator: React.FC<TelegramSimulatorProps> = ({
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={resetToStart}
@@ -1195,7 +1228,7 @@ export const TelegramSimulator: React.FC<TelegramSimulatorProps> = ({
               <span>وضع مسح القوائم التفاعلي</span>
             </div>
           ) : (
-            <div className="flex items-center gap-1 bg-[#F5F9FD] dark:bg-slate-950 p-0.5 rounded-lg border border-sky-200 dark:border-slate-800">
+            <div className="flex flex-wrap items-center gap-1 bg-[#F5F9FD] dark:bg-slate-950 p-0.5 rounded-lg border border-sky-200 dark:border-slate-800 max-w-full">
               <button
                 type="button"
                 onClick={() => {
@@ -2261,7 +2294,7 @@ export const TelegramSimulator: React.FC<TelegramSimulatorProps> = ({
                 setShowSlashMenu(!showSlashMenu);
               }
             }}
-            className={`px-2 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
+            className={`px-2 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1 shrink-0 whitespace-nowrap transition-colors cursor-pointer ${
               showSlashMenu
                 ? 'bg-sky-600 text-white'
                 : isDark
@@ -2270,7 +2303,7 @@ export const TelegramSimulator: React.FC<TelegramSimulatorProps> = ({
             }`}
             title="قائمة أوامر البوت / زر القائمة"
           >
-            <Terminal className="w-3 h-3" />
+            <Terminal className="w-3 h-3 shrink-0" />
             <span>
               {bot.profile?.menuButtonType === 'web_app'
                 ? bot.profile.menuButtonText || 'التطبيق'
@@ -2282,7 +2315,7 @@ export const TelegramSimulator: React.FC<TelegramSimulatorProps> = ({
             <button
               type="button"
               onClick={() => setShowReplyKeyboard(!showReplyKeyboard)}
-              className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+              className={`p-1.5 shrink-0 rounded-lg transition-colors cursor-pointer ${
                 showReplyKeyboard
                   ? isDark
                     ? 'text-sky-400 bg-sky-500/10'
@@ -2298,13 +2331,13 @@ export const TelegramSimulator: React.FC<TelegramSimulatorProps> = ({
           )}
 
           {isEditingPlaceholder ? (
-            <div className="flex-1 flex items-center gap-1.5">
+            <div className="flex-1 min-w-0 flex items-center gap-1.5">
               <input
                 type="text"
                 value={customPlaceholder}
                 onChange={(e) => setCustomPlaceholder(e.target.value)}
                 placeholder="أدخل النص التلميحي (input_field_placeholder)..."
-                className={`flex-1 rounded-xl px-3 py-1 text-xs outline-hidden border border-sky-500/60 ${
+                className={`flex-1 min-w-0 w-full rounded-xl px-3 py-1 text-xs outline-hidden border border-sky-500/60 ${
                   isDark
                     ? 'bg-[#0e1621] text-slate-100 placeholder-slate-500'
                     : 'bg-[#F5F9FD] text-slate-900 placeholder-slate-400'
@@ -2314,7 +2347,7 @@ export const TelegramSimulator: React.FC<TelegramSimulatorProps> = ({
               <button
                 type="button"
                 onClick={handleSavePlaceholder}
-                className="p-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
+                className="p-1.5 shrink-0 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
                 aria-label="حفظ النص التلميحي"
               >
                 <Check className="w-3.5 h-3.5" />
@@ -2322,7 +2355,7 @@ export const TelegramSimulator: React.FC<TelegramSimulatorProps> = ({
               <button
                 type="button"
                 onClick={() => setIsEditingPlaceholder(false)}
-                className={`p-1.5 rounded-lg cursor-pointer ${
+                className={`p-1.5 shrink-0 rounded-lg cursor-pointer ${
                   isDark
                     ? 'bg-slate-800 hover:bg-slate-700 text-slate-300'
                     : 'bg-sky-50 hover:bg-sky-100 text-slate-700 border border-sky-200'
@@ -2333,7 +2366,7 @@ export const TelegramSimulator: React.FC<TelegramSimulatorProps> = ({
               </button>
             </div>
           ) : (
-            <form onSubmit={handleSendSimulatedText} className="flex-1 flex items-center gap-1.5">
+            <form onSubmit={handleSendSimulatedText} className="flex-1 min-w-0 flex items-center gap-1.5">
               <input
                 type="text"
                 value={simulatedInput}
@@ -2343,7 +2376,7 @@ export const TelegramSimulator: React.FC<TelegramSimulatorProps> = ({
                   bot.settings?.inputFieldPlaceholder ||
                   'اكتب رسالة أو أمر /start...'
                 }
-                className={`flex-1 rounded-xl px-3 py-1.5 text-xs outline-hidden ${
+                className={`flex-1 min-w-0 w-full rounded-xl px-3 py-1.5 text-xs outline-hidden ${
                   isDark
                     ? 'bg-[#0e1621] text-slate-100 placeholder-slate-500'
                     : 'bg-[#F5F9FD] text-slate-900 placeholder-slate-400 border border-sky-100'
@@ -2356,7 +2389,7 @@ export const TelegramSimulator: React.FC<TelegramSimulatorProps> = ({
                   setCustomPlaceholder(bot.settings?.inputFieldPlaceholder || '');
                   setIsEditingPlaceholder(true);
                 }}
-                className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                className={`p-1.5 shrink-0 rounded-lg transition-colors cursor-pointer ${
                   isDark
                     ? 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
                     : 'text-slate-500 hover:text-sky-700 hover:bg-sky-50'
@@ -2369,7 +2402,7 @@ export const TelegramSimulator: React.FC<TelegramSimulatorProps> = ({
 
               <button
                 type="submit"
-                className="p-2 rounded-full bg-sky-500 hover:bg-sky-400 text-white transition-colors cursor-pointer"
+                className="p-2 shrink-0 rounded-full bg-sky-500 hover:bg-sky-400 text-white transition-colors cursor-pointer"
                 title="إرسال"
                 aria-label="إرسال"
               >

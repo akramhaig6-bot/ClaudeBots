@@ -62,12 +62,19 @@ export const JsonQuickDeploySection: React.FC<JsonQuickDeploySectionProps> = ({
   const [isUpdatingExisting, setIsUpdatingExisting] = useState<boolean>(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const lastAutoFilledTokenRef = useRef<string | null>(null);
 
   const parseResult = useMemo(() => parseBotDesignJson(jsonInput), [jsonInput]);
 
   useEffect(() => {
-    if (parseResult.valid && parseResult.detectedToken && !tokenInput.trim()) {
-      setTokenInput(parseResult.detectedToken);
+    const detected = parseResult.valid ? parseResult.detectedToken || null : null;
+    if (!detected) {
+      lastAutoFilledTokenRef.current = null;
+      return;
+    }
+    if (detected !== lastAutoFilledTokenRef.current && !tokenInput.trim()) {
+      lastAutoFilledTokenRef.current = detected;
+      setTokenInput(detected);
     }
   }, [parseResult.valid, parseResult.detectedToken, tokenInput]);
 
@@ -159,6 +166,9 @@ export const JsonQuickDeploySection: React.FC<JsonQuickDeploySectionProps> = ({
         setSuccessMessage(null);
         setDeployedBot(null);
       }
+    };
+    reader.onerror = () => {
+      setErrorMessage('تعذر قراءة ملف JSON المحدد. تأكد من صلاحيات الملف وأنه بصيغة UTF-8.');
     };
     reader.readAsText(file, 'utf-8');
     e.target.value = '';

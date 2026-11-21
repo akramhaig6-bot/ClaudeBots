@@ -7,8 +7,11 @@ import {
   formatTelegramInlineKeyboard,
   formatTelegramReplyKeyboard,
   reorderButtons,
+  reorderButtonsPreservingSlots,
+  moveButtonVisualOrder,
   moveButtonToPosition,
   findButtonById,
+  collectAllFlowTargets,
   getButtonFlow,
   applyLayoutTemplate,
 } from './telegramFormatters';
@@ -183,4 +186,70 @@ test('applyLayoutTemplate correctly distributes buttons according to pattern', (
   assert.equal(wideThen2[3].row, 2);
   assert.equal(wideThen2[3].order, 0);
 });
+
+test('reorderButtonsPreservingSlots and moveButtonVisualOrder move buttons visually across rows', () => {
+  const multiRow: BotButton[] = [
+    { id: 'r0a', text: 'Row0 A', type: 'inline', actionType: 'flow', row: 0, order: 0 },
+    { id: 'r0b', text: 'Row0 B', type: 'inline', actionType: 'flow', row: 0, order: 1 },
+    { id: 'r1a', text: 'Row1 A', type: 'inline', actionType: 'flow', row: 1, order: 0 },
+  ];
+
+  // Swap Row1 A up by 1 visual step -> swaps slots with Row0 B
+  const movedUp = moveButtonVisualOrder(multiRow, 'r1a', 'up');
+  const rowsAfterUp = groupButtonsIntoRows(movedUp);
+  assert.deepEqual(
+    rowsAfterUp.map((r) => r.map((b) => b.id)),
+    [
+      ['r0a', 'r1a'],
+      ['r0b'],
+    ]
+  );
+
+  // Drag Row0 A onto Row1 A across rows
+  const dragged = reorderButtonsPreservingSlots(multiRow, 'r0a', 'r1a');
+  const rowsAfterDrag = groupButtonsIntoRows(dragged);
+  assert.deepEqual(
+    rowsAfterDrag.map((r) => r.map((b) => b.id)),
+    [
+      ['r0b', 'r1a'],
+      ['r0a'],
+    ]
+  );
+});
+
+test('collectAllFlowTargets lists top-level and nested flows with parent breadcrumbs', () => {
+  const mockBot: BotConfig = {
+    id: 'bot-flows',
+    name: 'Flow Bot',
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    isConnected: false,
+    startMessage: { text: 'Start', isSaved: true, media: [] },
+    inlineButtons: [{ id: 'top_1', text: 'الخدمات', type: 'inline', actionType: 'flow', row: 0, order: 0 }],
+    replyButtons: [],
+    buttonFlows: {
+      top_1: {
+        id: 'flow_top_1',
+        buttonId: 'top_1',
+        message: { text: 'اختر خدمة', isSaved: true },
+        media: [],
+        subButtons: [{ id: 'sub_1', text: 'تصميم', type: 'inline', actionType: 'flow', row: 0, order: 0 }],
+      },
+      sub_1: {
+        id: 'flow_sub_1',
+        buttonId: 'sub_1',
+        parentId: 'top_1',
+        message: { text: 'تفاصيل التصميم', isSaved: true },
+        media: [],
+        subButtons: [],
+      },
+    },
+  };
+
+  const targets = collectAllFlowTargets(mockBot);
+  assert.equal(targets.length, 2);
+  assert.deepEqual(targets[0], { id: 'top_1', title: 'الخدمات' });
+  assert.deepEqual(targets[1], { id: 'sub_1', title: 'الخدمات ← تصميم' });
+});
+
 

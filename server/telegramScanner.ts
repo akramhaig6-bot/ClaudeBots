@@ -88,6 +88,7 @@ export class TelegramScannerService {
   private seenMessageFingerprints = new Set<string>();
   private seenOutSignatures = new Map<string, number>();
   private suppressCaptureBots = new Set<string>();
+  private sessionTrackedBots = new Set<string>();
 
   // Track baseline message IDs / editDates upon connecting so live watcher captures new & edited bot activity from Telegram app seamlessly
   private connectedAtUnix: number = 0;
@@ -691,8 +692,8 @@ export class TelegramScannerService {
           topMsgId > prevMarker.msgId ||
           topEditDate > prevMarker.editDate;
 
-        // Also monitor bots actively captured in this session for inline edits on older messages
-        const isAlreadyTrackedInSession = Boolean(this.captures[botKey]);
+        // Also monitor bots actively interacted with in this session for inline edits on older messages
+        const isAlreadyTrackedInSession = this.sessionTrackedBots.has(botKey);
 
         if (topChanged || isAlreadyTrackedInSession) {
           const messages = await this.client.getMessages(dialog.entity, {
@@ -771,6 +772,7 @@ export class TelegramScannerService {
   private async syncSingleBotHistory(botUser: Api.User, limit: number) {
     if (!this.client) return;
     const botKey = this.getBotKeyFromUser(botUser);
+    this.sessionTrackedBots.add(botKey);
     const messages = await this.client.getMessages(botUser, { limit });
     const ordered = [...messages].reverse();
     for (const msg of ordered) {
@@ -839,6 +841,7 @@ export class TelegramScannerService {
     this.lastError = null;
     this.fetchedBotInfoKeys.clear();
     this.knownDialogTopMarkers.clear();
+    this.sessionTrackedBots.clear();
     return this.getStatus();
   }
 
@@ -953,6 +956,7 @@ export class TelegramScannerService {
 
   private ensureBotRecord(botUser: Api.User): CapturedBotRecord {
     const botKey = this.getBotKeyFromUser(botUser);
+    this.sessionTrackedBots.add(botKey);
     const fullName = [botUser.firstName, botUser.lastName].filter(Boolean).join(' ').trim();
     if (!this.captures[botKey]) {
       this.captures[botKey] = this.rebuildRecord({
@@ -1094,9 +1098,9 @@ export class TelegramScannerService {
 
           const rawStyle = btn.style;
           let style: CapturedButtonSnapshot['style'];
-          if (rawStyle === 'primary' || rawStyle?.primary) style = 'primary';
-          else if (rawStyle === 'success' || rawStyle?.success) style = 'success';
-          else if (rawStyle === 'danger' || rawStyle?.danger) style = 'danger';
+          if (rawStyle === 'primary' || rawStyle?.primary || rawStyle?.bgPrimary) style = 'primary';
+          else if (rawStyle === 'success' || rawStyle?.success || rawStyle?.bgSuccess) style = 'success';
+          else if (rawStyle === 'danger' || rawStyle?.danger || rawStyle?.bgDanger) style = 'danger';
 
           const id = makeDeterministicCapturedButtonId(
             scopeKey,
@@ -1155,6 +1159,12 @@ export class TelegramScannerService {
             webAppUrl = btn.url;
           }
 
+          const rawStyle = btn.style;
+          let style: CapturedButtonSnapshot['style'];
+          if (rawStyle === 'primary' || rawStyle?.primary || rawStyle?.bgPrimary) style = 'primary';
+          else if (rawStyle === 'success' || rawStyle?.success || rawStyle?.bgSuccess) style = 'success';
+          else if (rawStyle === 'danger' || rawStyle?.danger || rawStyle?.bgDanger) style = 'danger';
+
           const id = makeDeterministicCapturedButtonId(
             scopeKey,
             'reply',
@@ -1170,6 +1180,7 @@ export class TelegramScannerService {
             row: rowIdx,
             order: colIdx,
             actionType,
+            ...(style ? { style, color: style } : {}),
             ...(webAppUrl ? { webAppUrl } : {}),
             ...(requestPollType ? { requestPollType } : {}),
           });
@@ -1977,6 +1988,9 @@ export class TelegramScannerService {
     if (msg.includes('PHONE_NUMBER_INVALID')) {
       return 'رقم الهاتف غير صالح. يجب إدخال الرقم بالصيغة الدولية مع رمز الدولة (مثل +967...).';
     }
+    if (msg.includes('PHONE_NUMBER_UNOCCUPIED')) {
+      return 'رقم الهاتف هذا غير مسجل في تيليجرام. يرجى التأكد من الرقم أو إنشاء حساب تيليجرام عليه أولاً.';
+    }
     if (msg.includes('PHONE_CODE_INVALID')) {
       return 'رمز التحقق غير صحيح. يرجى التأكد من الرمز والمحاولة مجدداً.';
     }
@@ -1989,8 +2003,15 @@ export class TelegramScannerService {
     if (msg.includes('FLOOD_WAIT')) {
       return 'تم حظر المحاولات مؤقتاً من تيليجرام لكثرة الطلبات (Flood Wait). يرجى الانتظار قليلاً ثم المحاولة.';
     }
-    if (msg.includes('AUTH_KEY_UNREGISTERED') || msg.includes('SESSION_REVOKED')) {
+    if (
+      msg.includes('AUTH_KEY_UNREGISTERED') ||
+      msg.includes('SESSION_REVOKED') ||
+      msg.includes('SESSION_EXPIRED')
+    ) {
       return 'انتهت صلاحية الجلسة أو تم إلغاؤها من تيليجرام. يرجى تسجيل الدخول من جديد.';
+    }
+    if (msg.includes('CHAT_WRITE_FORBIDDEN') || msg.includes('USER_IS_BLOCKED')) {
+      return 'لا يمكن إرسال رسائل لهذا البوت لأن المحادثة محظورة أو مقيّدة.';
     }
     return msg || 'حدث خطأ أثناء الاتصال بحساب تيليجرام.';
   }

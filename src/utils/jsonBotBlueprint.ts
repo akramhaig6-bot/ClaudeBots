@@ -2033,7 +2033,7 @@ export function parseBotDesignJson(rawInput: string): JsonBlueprintParseResult {
         pollType: root.type === 'quiz' ? 'quiz' : 'regular',
         pollAllowsMultiple: Boolean(root.allows_multiple_answers),
         ...(typeof root.correct_option_id === 'number'
-          ? { pollCorrectOptionId: root.correct_option_id }
+          ? { pollCorrectOptionIndex: root.correct_option_id }
           : {}),
         ...(typeof root.explanation === 'string' ? { pollExplanation: root.explanation } : {}),
       },
@@ -2049,11 +2049,9 @@ export function parseBotDesignJson(rawInput: string): JsonBlueprintParseResult {
       ? root
       : null;
   if (checklistSrc && Array.isArray(checklistSrc.tasks) && checklistSrc.tasks.length > 0) {
-    const tasks = checklistSrc.tasks.map((t: any, idx: number) => ({
-      id: typeof t?.id === 'number' ? t.id : idx + 1,
-      text: typeof t === 'string' ? t : String(t?.text ?? t?.title ?? `مهمة ${idx + 1}`),
-      done: Boolean(t?.done || t?.completed),
-    }));
+    const tasks = checklistSrc.tasks.map((t: any, idx: number) =>
+      typeof t === 'string' ? t : String(t?.text ?? t?.title ?? `مهمة ${idx + 1}`)
+    );
     const clTitle = String(checklistSrc.title ?? root.title ?? 'قائمة المهام');
     rootSpecialActions.push({
       id: generateId('act_checklist'),

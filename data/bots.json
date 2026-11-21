@@ -3609,5 +3609,25 @@
       },
       "updateMode": "edit"
     }
+  },
+  {
+    "id": "bot_1795267522019_oxnr1",
+    "name": "بوت جديد 7",
+    "createdAt": "2026-11-21T13:25:22.019Z",
+    "updatedAt": "2026-11-21T13:25:22.019Z",
+    "isConnected": false,
+    "startMessage": {
+      "text": "",
+      "isSaved": false,
+      "media": []
+    },
+    "inlineButtons": [],
+    "replyButtons": [],
+    "buttonFlows": {},
+    "settings": {
+      "resizeKeyboard": true,
+      "oneTimeKeyboard": false,
+      "simulatorTheme": "dark"
+    }
   }
 ]

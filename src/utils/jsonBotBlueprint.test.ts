@@ -361,7 +361,9 @@ test('accepts and converts arbitrary JSON objects, arrays, primitives, and Teleg
   assert.equal(pollRes.valid, true);
   assert.equal(pollRes.blueprint?.inlineButtons?.length, 1);
   const pollBtnId = pollRes.blueprint?.inlineButtons?.[0].id as string;
-  assert.equal(pollRes.blueprint?.buttonFlows?.[pollBtnId]?.actions?.[0].type, 'send_poll');
+  const pollAction = pollRes.blueprint?.buttonFlows?.[pollBtnId]?.actions?.[0];
+  assert.equal(pollAction?.type, 'send_poll');
+  assert.equal(pollAction?.config?.pollCorrectOptionIndex, 0);
 
   const checklistRes = parseBotDesignJson(
     JSON.stringify({
@@ -371,7 +373,9 @@ test('accepts and converts arbitrary JSON objects, arrays, primitives, and Teleg
   );
   assert.equal(checklistRes.valid, true);
   const clBtnId = checklistRes.blueprint?.inlineButtons?.[0].id as string;
-  assert.equal(checklistRes.blueprint?.buttonFlows?.[clBtnId]?.actions?.[0].type, 'send_checklist');
+  const checklistAction = checklistRes.blueprint?.buttonFlows?.[clBtnId]?.actions?.[0];
+  assert.equal(checklistAction?.type, 'send_checklist');
+  assert.deepEqual(checklistAction?.config?.checklistTasks, ['الخطوة الأولى', 'الخطوة الثانية']);
 
   const screensRes = parseBotDesignJson(
     JSON.stringify({

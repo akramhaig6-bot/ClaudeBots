@@ -35,12 +35,17 @@ export const StartMessageSection: React.FC<StartMessageSectionProps> = ({
     setSkipMessage(Boolean(bot.startMessage?.skipMessage));
     setParseMode(bot.startMessage?.parseMode || 'none');
     setMessageOptions(bot.startMessage?.messageOptions);
-    setIsEditing(!bot.startMessage?.isSaved && !bot.startMessage?.skipMessage);
+    setErrorMessage(null);
   }, [bot.id, bot.startMessage]);
+
+  useEffect(() => {
+    setIsEditing(!bot.startMessage?.isSaved && !bot.startMessage?.skipMessage);
+  }, [bot.id]);
 
   const handleSave = async () => {
     const trimmed = text.trim();
-    if (!skipMessage && !trimmed && (bot.startMessage?.media || []).length === 0) {
+    const hasMedia = (bot.startMessage?.media || []).length > 0;
+    if (!skipMessage && !trimmed && !hasMedia) {
       setErrorMessage('أدخل نص رسالة البداية أو فعّل خيار "تخطي الرسالة النصية" أو أضف وسائط.');
       return;
     }
@@ -52,7 +57,7 @@ export const StartMessageSection: React.FC<StartMessageSectionProps> = ({
         startMessage: {
           ...bot.startMessage,
           text: skipMessage ? '' : trimmed,
-          isSaved: Boolean(!skipMessage && trimmed),
+          isSaved: Boolean(!skipMessage && (trimmed || hasMedia)),
           skipMessage,
           parseMode,
           messageOptions,
@@ -206,18 +211,24 @@ export const StartMessageSection: React.FC<StartMessageSectionProps> = ({
           <div className="pt-4 border-t border-sky-100 dark:border-slate-800/80">
             <MediaUploader
               mediaList={bot.startMessage?.media || []}
-              onChange={(newMedia) => {
-                onUpdateBot({
-                  startMessage: {
-                    ...bot.startMessage,
-                    text: skipMessage ? '' : text.trim(),
-                    media: newMedia,
-                    skipMessage,
-                    parseMode,
-                    messageOptions,
-                    isSaved: Boolean(!skipMessage && text.trim()),
-                  },
-                });
+              onChange={async (newMedia) => {
+                try {
+                  setErrorMessage(null);
+                  const trimmed = text.trim();
+                  await onUpdateBot({
+                    startMessage: {
+                      ...bot.startMessage,
+                      text: skipMessage ? '' : trimmed,
+                      media: newMedia,
+                      skipMessage,
+                      parseMode,
+                      messageOptions,
+                      isSaved: Boolean(!skipMessage && (trimmed || newMedia.length > 0)),
+                    },
+                  });
+                } catch (err: any) {
+                  setErrorMessage(err?.message || 'تعذر حفظ وسائط رسالة البداية');
+                }
               }}
               title="وسائط رسالة البداية (اختياري)"
               description="إرفاق صورة ترحيبية أو مقطع فيديو أو صوت أو ملف مع /start"
@@ -298,13 +309,22 @@ export const StartMessageSection: React.FC<StartMessageSectionProps> = ({
           <div className="pt-4 border-t border-sky-100 dark:border-slate-800/80">
             <MediaUploader
               mediaList={bot.startMessage?.media || []}
-              onChange={(newMedia) => {
-                onUpdateBot({
-                  startMessage: {
-                    ...bot.startMessage,
-                    media: newMedia,
-                  },
-                });
+              onChange={async (newMedia) => {
+                try {
+                  setErrorMessage(null);
+                  await onUpdateBot({
+                    startMessage: {
+                      ...bot.startMessage,
+                      media: newMedia,
+                      isSaved: Boolean(
+                        !bot.startMessage?.skipMessage &&
+                          ((bot.startMessage?.text || '').trim() || newMedia.length > 0)
+                      ),
+                    },
+                  });
+                } catch (err: any) {
+                  setErrorMessage(err?.message || 'تعذر تحديث وسائط رسالة البداية');
+                }
               }}
               title="وسائط رسالة البداية (اختياري)"
               description="إرفاق صورة ترحيبية أو مقطع فيديو أو صوت أو ملف مع /start"

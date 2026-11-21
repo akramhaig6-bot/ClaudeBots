@@ -706,6 +706,19 @@ async function renderMenu(
   return sentMessageId;
 }
 
+const NAV_ONLY_FLOW_ACTIONS = new Set([
+  'go_back',
+  'go_parent',
+  'go_home',
+  'close_flow',
+]);
+
+function isNavOnlyFlowButton(bot: BotConfig, buttonId: string): boolean {
+  const flow = bot.buttonFlows?.[buttonId];
+  const firstEnabled = flow?.actions?.find((a) => a.enabled);
+  return Boolean(firstEnabled && NAV_ONLY_FLOW_ACTIONS.has(firstEnabled.type));
+}
+
 async function executeFlow(
   bot: BotConfig,
   chat_id: number,
@@ -786,13 +799,17 @@ async function executeFlow(
 
           case 'send_poll': {
             const rawOpts = (action.config?.pollOptions || [])
-              .map((o) => o.trim())
+              .map((o) => (typeof o === 'string' ? o.trim() : String((o as any)?.text ?? '').trim()))
               .filter(Boolean);
             const opts = rawOpts.length >= 2 ? rawOpts.slice(0, 10) : ['نعم', 'لا'];
             const pollType = action.config?.pollType === 'quiz' ? 'quiz' : 'regular';
+            const rawCorrectIdx =
+              action.config?.pollCorrectOptionIndex ??
+              (action.config as any)?.pollCorrectOptionId ??
+              0;
             const correctIdx = Math.min(
               opts.length - 1,
-              Math.max(0, action.config?.pollCorrectOptionIndex ?? 0)
+              Math.max(0, Number(rawCorrectIdx) || 0)
             );
             await callTelegramApi(token, 'sendPoll', {
               chat_id,
@@ -823,7 +840,9 @@ async function executeFlow(
 
           case 'send_checklist': {
             const rawTasks = (action.config?.checklistTasks || [])
-              .map((t) => t.trim())
+              .map((t: any) =>
+                typeof t === 'string' ? t.trim() : String(t?.text ?? t?.title ?? '').trim()
+              )
               .filter(Boolean);
             const tasks = rawTasks.length > 0 ? rawTasks : ['المهمة الأولى', 'المهمة الثانية'];
             const title =
@@ -1016,7 +1035,14 @@ async function executeFlow(
           }
 
           case 'go_parent': {
-            const parentId = findParentFlowId(bot, buttonId) || 'main';
+            const currentActiveMenu =
+              session.currentMenuId && session.currentMenuId !== buttonId
+                ? session.currentMenuId
+                : findParentFlowId(bot, buttonId) || 'main';
+            const parentId =
+              currentActiveMenu === 'main'
+                ? 'main'
+                : findParentFlowId(bot, currentActiveMenu) || 'main';
             session.currentMenuId = parentId;
             session.currentPage = 0;
             await renderMenu(bot, chat_id, parentId, 0, fromMessageId, userId);
@@ -1130,15 +1156,17 @@ async function handleTelegramMessage(
       defaultSessionManager.resetToMain(bot.id, chat_id, userId);
       await renderMenu(bot, chat_id, 'main', 0, undefined, userId);
     } else {
-      defaultSessionManager.pushMenu(
-        bot.id,
-        chat_id,
-        slashMatch.targetMenuId,
-        slashMatch.targetMenuId,
-        message.message_id,
-        userId
-      );
-      await executeFlow(bot, chat_id, slashMatch.targetMenuId, message.message_id, userId);
+      if (!isNavOnlyFlowButton(bot, slashMatch.targetMenuId)) {
+        defaultSessionManager.pushMenu(
+          bot.id,
+          chat_id,
+          slashMatch.targetMenuId,
+          slashMatch.targetMenuId,
+          undefined,
+          userId
+        );
+      }
+      await executeFlow(bot, chat_id, slashMatch.targetMenuId, undefined, userId);
     }
     return;
   }
@@ -1214,14 +1242,16 @@ async function handleTelegramMessage(
         if (match.button.actionType === 'none' || match.button.skipFlow) {
           return;
         }
-        defaultSessionManager.pushMenu(
-          bot.id,
-          chat_id,
-          match.button.id,
-          match.button.id,
-          undefined,
-          userId
-        );
+        if (!isNavOnlyFlowButton(bot, match.button.id)) {
+          defaultSessionManager.pushMenu(
+            bot.id,
+            chat_id,
+            match.button.id,
+            match.button.id,
+            undefined,
+            userId
+          );
+        }
         await executeFlow(bot, chat_id, match.button.id, undefined, userId);
         return;
     }
@@ -1492,14 +1522,16 @@ async function startPolling(bot: BotConfig) {
                       }).catch(() => {});
                       continue;
                     }
-                    defaultSessionManager.pushMenu(
-                      currentBot.id,
-                      chatId,
-                      targetButtonId,
-                      targetButtonId,
-                      messageId,
-                      userId
-                    );
+                    if (!isNavOnlyFlowButton(currentBot, targetButtonId)) {
+                      defaultSessionManager.pushMenu(
+                        currentBot.id,
+                        chatId,
+                        targetButtonId,
+                        targetButtonId,
+                        messageId,
+                        userId
+                      );
+                    }
                     await executeFlow(
                       currentBot,
                       chatId,
