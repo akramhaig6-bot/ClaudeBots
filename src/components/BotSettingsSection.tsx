@@ -23,6 +23,7 @@ import {
 } from '../types/bot';
 import { api } from '../services/api';
 import { downloadBotBackupFile } from '../utils/botBackupExport';
+import { DEFAULT_OPTIONAL_COMMANDS, sanitizeCommandName } from '../utils/flowEngine';
 
 interface BotSettingsSectionProps {
   bot: BotConfig;
@@ -46,6 +47,9 @@ export const BotSettingsSection: React.FC<BotSettingsSectionProps> = ({
   const [apiFeatures, setApiFeatures] = useState<BotApiFeaturesConfig>(
     bot.apiFeatures || {}
   );
+  const [enableDefaultCommands, setEnableDefaultCommands] = useState<boolean>(
+    Boolean(bot.settings?.enableDefaultCommands)
+  );
 
   const [isSaving, setIsSaving] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -56,7 +60,8 @@ export const BotSettingsSection: React.FC<BotSettingsSectionProps> = ({
     setCommands(bot.commands || []);
     setProfile(bot.profile || { menuButtonType: 'default' });
     setApiFeatures(bot.apiFeatures || {});
-  }, [bot.id, bot.commands, bot.profile, bot.apiFeatures]);
+    setEnableDefaultCommands(Boolean(bot.settings?.enableDefaultCommands));
+  }, [bot.id, bot.commands, bot.profile, bot.apiFeatures, bot.settings]);
 
   // Collect all valid flow targets across root buttons and nested buttonFlows
   const availableFlowTargets = useMemo(() => {
@@ -132,6 +137,27 @@ export const BotSettingsSection: React.FC<BotSettingsSectionProps> = ({
     setCommands((prev) => prev.filter((c) => c.command !== cmdName));
   };
 
+  const handleInsertDefaultCommands = () => {
+    setErrorMessage(null);
+    setCommands((prev) => {
+      const existing = new Set(
+        prev.map((c) => sanitizeCommandName(c.command))
+      );
+      const additions: BotCommandConfig[] = [];
+      for (const def of DEFAULT_OPTIONAL_COMMANDS) {
+        if (!existing.has(def.command)) {
+          additions.push({
+            command: def.command,
+            description: def.description,
+            targetFlowId: 'main',
+          });
+        }
+      }
+      if (additions.length === 0) return prev;
+      return [...prev, ...additions];
+    });
+  };
+
   const handleSaveAll = async (alsoSyncTelegram: boolean) => {
     try {
       setErrorMessage(null);
@@ -143,6 +169,10 @@ export const BotSettingsSection: React.FC<BotSettingsSectionProps> = ({
         commands,
         profile,
         apiFeatures,
+        settings: {
+          ...(bot.settings || {}),
+          enableDefaultCommands,
+        },
       });
 
       if (alsoSyncTelegram && bot.isConnected) {
@@ -212,6 +242,10 @@ export const BotSettingsSection: React.FC<BotSettingsSectionProps> = ({
                 commands,
                 profile,
                 apiFeatures,
+                settings: {
+                  ...(bot.settings || {}),
+                  enableDefaultCommands,
+                },
               };
               const { filename } = downloadBotBackupFile(liveSnapshot);
               setErrorMessage(null);
@@ -326,9 +360,70 @@ export const BotSettingsSection: React.FC<BotSettingsSectionProps> = ({
           </div>
         </div>
 
+        {/* Optional Default Telegram Commands Control */}
+        <div className="p-3.5 rounded-xl bg-[#F5F9FD] dark:bg-slate-950/70 border border-sky-200/80 dark:border-slate-800 space-y-2.5">
+          <div className="flex items-start justify-between gap-3 flex-wrap">
+            <label
+              htmlFor="enable-default-commands-toggle"
+              className="flex items-start gap-2.5 cursor-pointer text-xs text-slate-800 dark:text-slate-200 flex-1 min-w-[220px]"
+            >
+              <input
+                id="enable-default-commands-toggle"
+                type="checkbox"
+                checked={enableDefaultCommands}
+                onChange={(e) => setEnableDefaultCommands(e.target.checked)}
+                className="mt-0.5 rounded border-sky-300 text-sky-600 focus:ring-sky-500"
+              />
+              <div>
+                <span className="font-semibold block">
+                  إظهار الأوامر الافتراضية في تيليجرام تلقائياً (اختياري)
+                </span>
+                <span className="text-[11px] text-slate-600 dark:text-slate-400 block mt-0.5">
+                  عند إيقاف هذا الخيار (الوضع الافتراضي)، لن تظهر أوامر{' '}
+                  <code className="font-mono">/start</code> و<code className="font-mono">/menu</code> و<code className="font-mono">/help</code>{' '}
+                  في قائمة أوامر تيليجرام ما لم تضفها بنفسك أو تفعّل هذا الخيار.
+                </span>
+              </div>
+            </label>
+
+            <button
+              type="button"
+              onClick={handleInsertDefaultCommands}
+              className="px-3 py-1.5 text-[11px] font-semibold text-sky-700 dark:text-sky-300 bg-white dark:bg-slate-900 hover:bg-sky-50 dark:hover:bg-slate-800 border border-sky-200 dark:border-slate-700 rounded-lg cursor-pointer transition-colors shrink-0"
+              title="إضافة /start و /menu و /help إلى القائمة لتتمكن من تعديلها أو حذف أي واحد منها"
+            >
+              + إضافة الأوامر الافتراضية للتخصيص
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 text-[11px]">
+            {DEFAULT_OPTIONAL_COMMANDS.map((def) => (
+              <div
+                key={def.command}
+                className="px-2.5 py-1.5 rounded-lg bg-white/80 dark:bg-slate-900/70 border border-sky-200/60 dark:border-slate-800 flex items-center gap-1.5 min-w-0"
+              >
+                <span className="font-mono font-bold text-sky-600 dark:text-sky-400 shrink-0">
+                  /{def.command}
+                </span>
+                <span className="text-slate-600 dark:text-slate-400 truncate" title={def.description}>
+                  {def.description}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+
         {commands.length === 0 ? (
           <p className="text-xs text-slate-500 dark:text-slate-400 text-center py-4 bg-[#F5F9FD]/60 dark:bg-slate-950/40 rounded-xl border border-sky-200/60 dark:border-slate-800/60">
-            يستخدم البوت حالياً الأوامر الافتراضية (<code className="font-mono">/start</code>، <code className="font-mono">/menu</code>، <code className="font-mono">/help</code>). أضف أوامر مخصصة لتوجيه المستخدمين لتدفقات محددة.
+            {enableDefaultCommands ? (
+              <>
+                تم تفعيل الأوامر الافتراضية الاختيارية (<code className="font-mono">/start</code>، <code className="font-mono">/menu</code>، <code className="font-mono">/help</code>) وستظهر في قائمة تيليجرام عند الحفظ والمزامنة.
+              </>
+            ) : (
+              <>
+                لا توجد أوامر مسجلة في قائمة تيليجرام حالياً — لن تظهر الأوامر الافتراضية تلقائياً (اختياري). يمكنك إضافة أوامر مخصصة أعلاه أو تفعيل الخيار الاختياري.
+              </>
+            )}
           </p>
         ) : (
           <div className="space-y-2">

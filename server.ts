@@ -19,6 +19,7 @@ import {
 import {
   findContextAwareReplyAction,
   findParentFlowId,
+  resolveCommandsToSync,
   resolveMenuView,
   resolveSlashCommand,
 } from './src/utils/flowEngine';
@@ -478,28 +479,14 @@ async function syncBotProfileAndCommands(botOrToken: BotConfig | string) {
   if (!token) return;
   const bot = typeof botOrToken === 'string' ? null : botOrToken;
 
-  const defaultCommands = [
-    { command: 'start', description: 'بدء المحادثة وعرض القائمة والأزرار الرئيسية' },
-    { command: 'menu', description: 'عرض القائمة الرئيسية والأزرار' },
-    { command: 'help', description: 'المساعدة ومعلومات البوت' },
-  ];
-
-  const customCommands = (bot?.commands || [])
-    .map((c) => ({
-      command: (c.command || '')
-        .replace(/^\//, '')
-        .trim()
-        .toLowerCase()
-        .replace(/[^a-z0-9_]/g, '')
-        .slice(0, 32),
-      description: (c.description || c.command || 'أمر مخصص').trim().slice(0, 256),
-    }))
-    .filter((c) => c.command.length > 0 && c.description.length > 0);
-
-  const commandsToSync = customCommands.length > 0 ? customCommands : defaultCommands;
+  const commandsToSync = resolveCommandsToSync(bot);
 
   try {
-    await callTelegramApi(token, 'setMyCommands', { commands: commandsToSync });
+    if (commandsToSync.length > 0) {
+      await callTelegramApi(token, 'setMyCommands', { commands: commandsToSync });
+    } else {
+      await callTelegramApi(token, 'deleteMyCommands', {});
+    }
   } catch {
     // Non-fatal
   }
@@ -1690,6 +1677,7 @@ async function startServer() {
           resizeKeyboard: true,
           oneTimeKeyboard: false,
           simulatorTheme: 'dark',
+          enableDefaultCommands: false,
         },
       };
 
@@ -1784,6 +1772,7 @@ async function startServer() {
             resizeKeyboard: true,
             oneTimeKeyboard: false,
             simulatorTheme: 'dark',
+            enableDefaultCommands: false,
           },
         };
 
@@ -1849,7 +1838,11 @@ async function startServer() {
     // If bot is connected, ensure poller is running and healthy (without killing an already healthy loop)
     if (updatedBot.isConnected && updatedBot.token) {
       ensureBotPolling(updatedBot);
-      if (req.body?.commands !== undefined || req.body?.profile !== undefined) {
+      if (
+        req.body?.commands !== undefined ||
+        req.body?.profile !== undefined ||
+        req.body?.settings !== undefined
+      ) {
         syncBotProfileAndCommands(updatedBot).catch(() => {});
       }
     }

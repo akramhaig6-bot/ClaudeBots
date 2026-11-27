@@ -423,6 +423,7 @@ export interface BotConfig {
     selective?: boolean;
     inputFieldPlaceholder?: string;
     simulatorTheme?: 'dark' | 'light';
+    enableDefaultCommands?: boolean;
   };
 }
 

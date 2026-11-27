@@ -3631,10 +3631,10 @@
     }
   },
   {
-    "id": "bot_1795268076752_sgqqa",
-    "name": "QA_LONG_MOBILE_TEST_BOT_1234567890_VERIFICATION",
-    "createdAt": "2026-11-21T13:34:36.752Z",
-    "updatedAt": "2026-11-21T13:34:37.662Z",
+    "id": "bot_1795290281524_9l8pn",
+    "name": "QA_OPT_CMD_BOT",
+    "createdAt": "2026-11-21T19:44:41.524Z",
+    "updatedAt": "2026-11-21T19:44:53.186Z",
     "isConnected": false,
     "startMessage": {
       "text": "",
@@ -3647,7 +3647,19 @@
     "settings": {
       "resizeKeyboard": true,
       "oneTimeKeyboard": false,
-      "simulatorTheme": "dark"
-    }
+      "simulatorTheme": "dark",
+      "enableDefaultCommands": false
+    },
+    "commands": [
+      {
+        "command": "start",
+        "description": "بدء المحادثة وعرض القائمة والأزرار الرئيسية",
+        "targetFlowId": "main"
+      }
+    ],
+    "profile": {
+      "menuButtonType": "default"
+    },
+    "apiFeatures": {}
   }
 ]

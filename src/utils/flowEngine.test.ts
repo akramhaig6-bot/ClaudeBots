@@ -18,6 +18,8 @@ import {
   getDefaultPaginationConfig,
 } from './pagination';
 import {
+  DEFAULT_OPTIONAL_COMMANDS,
+  resolveCommandsToSync,
   resolveMenuView,
   findContextAwareReplyAction,
   resolveSlashCommand,
@@ -422,3 +424,38 @@ test('resolveMenuView preserves messageOptions and resolveSlashCommand routes cu
     targetMenuId: 'main',
   });
 });
+
+test('resolveCommandsToSync keeps default commands strictly optional unless opted in', () => {
+  assert.deepEqual(resolveCommandsToSync({ commands: [], settings: {} }), []);
+  assert.deepEqual(resolveCommandsToSync({ commands: undefined, settings: { enableDefaultCommands: false } }), []);
+
+  assert.deepEqual(
+    resolveCommandsToSync({
+      commands: [{ command: '/Offers!', description: '  العروض الحالية  ' }],
+      settings: { enableDefaultCommands: false },
+    }),
+    [{ command: 'offers', description: 'العروض الحالية' }]
+  );
+
+  assert.deepEqual(
+    resolveCommandsToSync({
+      commands: [],
+      settings: { enableDefaultCommands: true },
+    }),
+    DEFAULT_OPTIONAL_COMMANDS
+  );
+
+  const merged = resolveCommandsToSync({
+    commands: [
+      { command: 'start', description: 'رسالة البداية المخصصة' },
+      { command: 'vip', description: 'عضوية VIP' },
+    ],
+    settings: { enableDefaultCommands: true },
+  });
+  assert.deepEqual(
+    merged.map((c) => c.command),
+    ['start', 'vip', 'menu', 'help']
+  );
+  assert.equal(merged[0].description, 'رسالة البداية المخصصة');
+});
+

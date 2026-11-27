@@ -409,3 +409,58 @@ export function resolveSlashCommand(
 
   return { matched: false, targetMenuId: 'main' };
 }
+
+export const DEFAULT_OPTIONAL_COMMANDS: Array<{
+  command: string;
+  description: string;
+}> = [
+  { command: 'start', description: 'بدء المحادثة وعرض القائمة والأزرار الرئيسية' },
+  { command: 'menu', description: 'عرض القائمة الرئيسية والأزرار' },
+  { command: 'help', description: 'المساعدة ومعلومات البوت' },
+];
+
+export function sanitizeCommandName(raw: string): string {
+  return (raw || '')
+    .replace(/^\//, '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_]/g, '')
+    .slice(0, 32);
+}
+
+/**
+ * Resolves the exact command list to register with Telegram (`setMyCommands`).
+ * Default commands (/start, /menu, /help) are strictly opt-in via
+ * `bot.settings?.enableDefaultCommands === true`, so newly created bots keep
+ * Telegram's command menu empty unless the user adds custom commands or opts in.
+ */
+export function resolveCommandsToSync(
+  bot?: Pick<BotConfig, 'commands' | 'settings'> | null
+): Array<{ command: string; description: string }> {
+  const seen = new Set<string>();
+  const customCommands: Array<{ command: string; description: string }> = [];
+
+  for (const c of bot?.commands || []) {
+    const command = sanitizeCommandName(c.command || '');
+    const description = (c.description || c.command || 'أمر مخصص')
+      .trim()
+      .slice(0, 256);
+    if (!command || !description || seen.has(command)) continue;
+    seen.add(command);
+    customCommands.push({ command, description });
+  }
+
+  if (bot?.settings?.enableDefaultCommands === true) {
+    const merged = [...customCommands];
+    for (const def of DEFAULT_OPTIONAL_COMMANDS) {
+      if (!seen.has(def.command)) {
+        seen.add(def.command);
+        merged.push({ ...def });
+      }
+    }
+    return merged;
+  }
+
+  return customCommands;
+}
+

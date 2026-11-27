@@ -57,6 +57,7 @@ import { clampPage } from '../utils/pagination';
 import {
   findContextAwareReplyAction,
   findParentFlowId,
+  resolveCommandsToSync,
   resolveMenuView,
   resolveSlashCommand,
 } from '../utils/flowEngine';
@@ -2249,33 +2250,45 @@ export const TelegramSimulator: React.FC<TelegramSimulatorProps> = ({
             <div className="text-[10px] font-semibold opacity-70 px-2 pb-1">
               قائمة أوامر البوت (Bot Commands):
             </div>
-            <button
-              type="button"
-              onClick={() => executeSlashCommandText('/start')}
-              className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg cursor-pointer ${
-                isDark ? 'hover:bg-slate-800' : 'hover:bg-sky-50'
-              }`}
-            >
-              <span className="font-mono text-sky-500 font-bold">/start</span>
-              <span className="text-[11px] opacity-80">بدء المحادثة والقائمة الرئيسية</span>
-            </button>
-            {(bot.commands || []).map((cmd, idx) => (
-              <button
-                key={`${cmd.command}_${idx}`}
-                type="button"
-                onClick={() => executeSlashCommandText(`/${cmd.command.replace(/^\//, '')}`)}
-                className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg cursor-pointer ${
-                  isDark ? 'hover:bg-slate-800' : 'hover:bg-sky-50'
-                }`}
-              >
-                <span className="font-mono text-sky-500 font-bold">
-                  /{cmd.command.replace(/^\//, '')}
-                </span>
-                <span className="text-[11px] opacity-80 truncate max-w-[170px]">
-                  {cmd.description || 'أمر مخصص'}
-                </span>
-              </button>
-            ))}
+            {(() => {
+              const registeredCommands = resolveCommandsToSync(bot);
+              if (registeredCommands.length === 0) {
+                return (
+                  <div className="space-y-1">
+                    <div className="px-2.5 py-1.5 text-[11px] opacity-70">
+                      لا توجد أوامر مسجلة لتيليجرام حالياً (اختياري)
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => executeSlashCommandText('/start')}
+                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg cursor-pointer ${
+                        isDark ? 'hover:bg-slate-800' : 'hover:bg-sky-50'
+                      }`}
+                    >
+                      <span className="font-mono text-sky-500 font-bold">/start</span>
+                      <span className="text-[11px] opacity-75">معاينة بدء المحادثة (محلي فقط)</span>
+                    </button>
+                  </div>
+                );
+              }
+              return registeredCommands.map((cmd, idx) => (
+                <button
+                  key={`${cmd.command}_${idx}`}
+                  type="button"
+                  onClick={() => executeSlashCommandText(`/${cmd.command}`)}
+                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg cursor-pointer ${
+                    isDark ? 'hover:bg-slate-800' : 'hover:bg-sky-50'
+                  }`}
+                >
+                  <span className="font-mono text-sky-500 font-bold">
+                    /{cmd.command}
+                  </span>
+                  <span className="text-[11px] opacity-80 truncate max-w-[170px]">
+                    {cmd.description || 'أمر مخصص'}
+                  </span>
+                </button>
+              ));
+            })()}
           </div>
         )}
 
