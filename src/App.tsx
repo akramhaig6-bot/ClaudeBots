@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { BotConfig } from './types/bot';
 import { api } from './services/api';
 import { Navbar } from './components/Navbar';
@@ -6,7 +6,24 @@ import { BotList } from './components/BotList';
 import { BotEditor } from './components/BotEditor';
 import { JsonQuickDeploySection } from './components/JsonQuickDeploySection';
 import { ScanTelegramSection } from './components/ScanTelegramSection';
-import { AlertCircle } from 'lucide-react';
+import { CommandPalette, PaletteCommand } from './components/CommandPalette';
+import { buildCloneBlueprint } from './utils/botClone';
+import {
+  AlertCircle,
+  Bot,
+  Cpu,
+  FileJson,
+  Home,
+  Key,
+  Layers,
+  MessageSquare,
+  Moon,
+  Plus,
+  Radar,
+  ShieldCheck,
+  Smartphone,
+  Sun,
+} from 'lucide-react';
 
 export default function App() {
   const [bots, setBots] = useState<BotConfig[]>([]);
@@ -15,6 +32,7 @@ export default function App() {
   const [isScanSectionOpen, setIsScanSectionOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [globalError, setGlobalError] = useState<string | null>(null);
+  const [isPaletteOpen, setIsPaletteOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<string>('start');
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
@@ -39,21 +57,29 @@ export default function App() {
     }
   }, [theme]);
 
-  // Load bots on mount
-  const loadBots = async () => {
+  // اختصار Ctrl/⌘ + K لفتح البحث السريع
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsPaletteOpen((open) => !open);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  // Load bots on mount. `silent` يتجنب وميض شاشة التحميل الكاملة عند تحديث القائمة بعد العودة إليها.
+  const loadBots = async (silent: boolean = false) => {
     try {
-      setIsLoading(true);
+      if (!silent) setIsLoading(true);
       setGlobalError(null);
       const data = await api.getBots();
       setBots(data);
 
-      // If we had a selected bot, ensure it's up to date
-      if (currentBotId) {
-        const found = data.find((b) => b.id === currentBotId);
-        if (!found && data.length > 0) {
-          setCurrentBotId(null);
-        }
-      }
+      // إن لم يعد البوت المحدد موجوداً (حُذف من جهاز/جلسة أخرى) نخرج من محرره.
+      // كان الشرط السابق يتجاهل الحالة التي تصبح فيها القائمة فارغة تماماً فيبقى المحرر معلقاً.
+      setCurrentBotId((id) => (id && data.some((b) => b.id === id) ? id : null));
     } catch (err: any) {
       setGlobalError(err.message || 'حدث خطأ أثناء تحميل البوتات');
     } finally {
@@ -62,7 +88,7 @@ export default function App() {
   };
 
   useEffect(() => {
-    loadBots();
+    void loadBots();
   }, []);
 
   // Poll connection status for selected bot
@@ -122,7 +148,7 @@ export default function App() {
     setCurrentBotId(null);
     setIsJsonSectionOpen(false);
     setIsScanSectionOpen(false);
-    loadBots();
+    void loadBots(true);
   };
 
   const handleOpenJsonSection = () => {
@@ -154,10 +180,21 @@ export default function App() {
 
   const handleDeleteBot = async (botId: string) => {
     await api.deleteBot(botId);
+    delete updateSeqRef.current[botId];
     setBots((prev) => prev.filter((b) => b.id !== botId));
     if (currentBotId === botId) {
       setCurrentBotId(null);
     }
+  };
+
+  // نسخ بوت: يحتفظ بالتصميم كاملاً ويستبعد التوكن وحالة الاتصال (راجع utils/botClone.ts)
+  const handleDuplicateBot = async (source: BotConfig) => {
+    const blueprint = buildCloneBlueprint(
+      source,
+      bots.map((b) => b.name)
+    );
+    const created = await api.createBotFromBlueprint(blueprint);
+    setBots((prev) => [...prev, created]);
   };
 
   const handleUpdateBot = async (updates: Partial<BotConfig>) => {
@@ -193,6 +230,88 @@ export default function App() {
 
   const currentBot = bots.find((b) => b.id === currentBotId) || null;
 
+  // أوامر البحث السريع. يجب أن تبقى المجموعات متجاورة لأن اللوحة تعرض عنوان المجموعة عند تغيّرها.
+  const paletteCommands = useMemo<PaletteCommand[]>(() => {
+    const iconCls = 'w-4 h-4';
+    const commands: PaletteCommand[] = [
+      {
+        id: 'action-create',
+        group: 'إجراءات',
+        label: 'إنشاء بوت جديد',
+        icon: <Plus className={iconCls} />,
+        keywords: 'new create add جديد اضافة',
+        run: handleCreateNewBot,
+      },
+      {
+        id: 'action-json',
+        group: 'إجراءات',
+        label: 'التفعيل بكود JSON',
+        icon: <FileJson className={iconCls} />,
+        keywords: 'json import استيراد',
+        run: handleOpenJsonSection,
+      },
+      {
+        id: 'action-scan',
+        group: 'إجراءات',
+        label: 'scan Telegram',
+        icon: <Radar className={iconCls} />,
+        keywords: 'scan mtproto مسح فحص',
+        run: handleOpenScanSection,
+      },
+      {
+        id: 'action-theme',
+        group: 'إجراءات',
+        label: theme === 'dark' ? 'التبديل إلى الوضع النهاري' : 'التبديل إلى الوضع الليلي',
+        icon: theme === 'dark' ? <Sun className={iconCls} /> : <Moon className={iconCls} />,
+        keywords: 'theme dark light مظهر ثيم',
+        run: () => setTheme((t) => (t === 'dark' ? 'light' : 'dark')),
+      },
+    ];
+
+    if (currentBot) {
+      commands.push({
+        id: 'action-home',
+        group: 'إجراءات',
+        label: 'العودة إلى قائمة البوتات',
+        icon: <Home className={iconCls} />,
+        keywords: 'home list الرئيسية',
+        run: handleBackToList,
+      });
+      const sections: { id: string; label: string; icon: React.ReactNode }[] = [
+        { id: 'start', label: 'رسالة البداية', icon: <MessageSquare className={iconCls} /> },
+        { id: 'buttons', label: 'الأزرار والتدفقات', icon: <Layers className={iconCls} /> },
+        { id: 'simulator', label: 'المحاكي', icon: <Smartphone className={iconCls} /> },
+        { id: 'token', label: 'التوكن والربط', icon: <Key className={iconCls} /> },
+        { id: 'bot_settings', label: 'إعدادات API', icon: <Cpu className={iconCls} /> },
+        { id: 'health', label: 'فحص البوت', icon: <ShieldCheck className={iconCls} /> },
+      ];
+      for (const section of sections) {
+        commands.push({
+          id: `section-${section.id}`,
+          group: `أقسام «${currentBot.name}»`,
+          label: section.label,
+          icon: section.icon,
+          run: () => setActiveTab(section.id),
+        });
+      }
+    }
+
+    for (const b of bots) {
+      commands.push({
+        id: `bot-${b.id}`,
+        group: 'البوتات',
+        label: b.name,
+        hint: b.botUsername ? `@${b.botUsername}` : b.isConnected ? 'متصل' : 'غير متصل',
+        icon: <Bot className={iconCls} />,
+        keywords: `${b.botUsername ?? ''} ${b.botFirstName ?? ''}`,
+        run: () => handleSelectBot(b),
+      });
+    }
+    return commands;
+    // الدوال المساعدة هنا تعتمد على حالة التطبيق الحالية، فنعيد البناء عند تغيّرها
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bots, currentBot, theme]);
+
   return (
     <div className="min-h-screen bg-[#F2F7FC] dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col antialiased selection:bg-sky-600 selection:text-white transition-colors duration-200" dir="rtl">
       {/* Universal Top Bar */}
@@ -210,6 +329,13 @@ export default function App() {
         onOpenScanSection={handleOpenScanSection}
         theme={theme}
         onChangeTheme={setTheme}
+        onOpenCommandPalette={() => setIsPaletteOpen(true)}
+      />
+
+      <CommandPalette
+        isOpen={isPaletteOpen}
+        onClose={() => setIsPaletteOpen(false)}
+        commands={paletteCommands}
       />
 
       {/* Global Error Banner */}
@@ -260,6 +386,7 @@ export default function App() {
             onSelectBot={handleSelectBot}
             onCreateBot={handleCreateNewBot}
             onDeleteBot={handleDeleteBot}
+            onDuplicateBot={handleDuplicateBot}
             onOpenJsonSection={handleOpenJsonSection}
             onOpenScanSection={handleOpenScanSection}
           />

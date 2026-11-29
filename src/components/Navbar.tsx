@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Bot, Plus, Wifi, WifiOff, ChevronDown, Check, Sun, Moon } from 'lucide-react';
+import { Bot, Plus, Wifi, WifiOff, ChevronDown, Check, Sun, Moon, Search } from 'lucide-react';
 import { BotConfig } from '../types/bot';
 
 interface NavbarProps {
@@ -16,6 +16,7 @@ interface NavbarProps {
   onOpenScanSection?: () => void;
   theme?: 'light' | 'dark';
   onChangeTheme?: (theme: 'light' | 'dark') => void;
+  onOpenCommandPalette?: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -32,6 +33,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenScanSection,
   theme = 'light',
   onChangeTheme,
+  onOpenCommandPalette,
 }) => {
   const [showBotDropdown, setShowBotDropdown] = useState(false);
   const dropdownRef = useRef<HTMLDivElement | null>(null);
@@ -144,60 +146,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
       {/* Zone 2: concise single-line nav tabs if inside bot editor, or home navigation */}
       <nav className="hidden lg:flex items-center gap-3 xl:gap-5 text-xs xl:text-[13px] font-medium text-slate-600 dark:text-slate-400 shrink-0">
-        {currentBot ? (
-          <>
-            <button
-              onClick={() => onSelectTab && onSelectTab('start')}
-              className={`whitespace-nowrap transition-colors cursor-pointer ${
-                activeTab === 'start'
-                  ? 'text-sky-600 dark:text-sky-400 font-semibold'
-                  : 'hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              رسالة البداية
-            </button>
-            <button
-              onClick={() => onSelectTab && onSelectTab('buttons')}
-              className={`whitespace-nowrap transition-colors cursor-pointer ${
-                activeTab === 'buttons' || activeTab === 'flow'
-                  ? 'text-sky-600 dark:text-sky-400 font-semibold'
-                  : 'hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              الأزرار والتدفقات
-            </button>
-            <button
-              onClick={() => onSelectTab && onSelectTab('token')}
-              className={`whitespace-nowrap transition-colors cursor-pointer ${
-                activeTab === 'token'
-                  ? 'text-sky-600 dark:text-sky-400 font-semibold'
-                  : 'hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              التوكن والربط
-            </button>
-            <button
-              onClick={() => onSelectTab && onSelectTab('bot_settings')}
-              className={`whitespace-nowrap transition-colors cursor-pointer ${
-                activeTab === 'bot_settings'
-                  ? 'text-sky-600 dark:text-sky-400 font-semibold'
-                  : 'hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              إعدادات API
-            </button>
-            <button
-              onClick={() => onSelectTab && onSelectTab('simulator')}
-              className={`whitespace-nowrap transition-colors cursor-pointer ${
-                activeTab === 'simulator'
-                  ? 'text-sky-600 dark:text-sky-400 font-semibold'
-                  : 'hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              المحاكي المباشر
-            </button>
-          </>
-        ) : onOpenJsonSection ? (
+        {currentBot ? null : onOpenJsonSection ? (
           <>
             <button
               type="button"
@@ -244,6 +193,21 @@ export const Navbar: React.FC<NavbarProps> = ({
 
       {/* Zone 3: Day/Night theme switcher + primary action */}
       <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+        {onOpenCommandPalette && (
+          <button
+            type="button"
+            onClick={onOpenCommandPalette}
+            aria-label="بحث سريع (Ctrl+K)"
+            title="بحث سريع (Ctrl/⌘ + K)"
+            className="flex items-center gap-2 px-2 sm:px-2.5 py-1.5 text-xs text-slate-500 dark:text-slate-400 bg-sky-50 dark:bg-slate-800/90 hover:bg-sky-100 dark:hover:bg-slate-800 border border-sky-200/90 dark:border-slate-700/70 rounded-lg transition-colors cursor-pointer shadow-xs"
+          >
+            <Search className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">بحث سريع</span>
+            <kbd className="hidden md:inline text-[10px] font-mono text-slate-400 border border-slate-200 dark:border-slate-700 rounded px-1">
+              Ctrl K
+            </kbd>
+          </button>
+        )}
         {onChangeTheme && (
           <div
             className="inline-flex items-center p-0.5 rounded-lg bg-sky-50 dark:bg-slate-800/90 border border-sky-200/90 dark:border-slate-700/70 shadow-xs"
@@ -306,67 +270,9 @@ export const Navbar: React.FC<NavbarProps> = ({
       </div>
 
       {/* Responsive Mobile/Tablet Navigation Strip (< lg) */}
-      {(currentBot || onOpenJsonSection) && (
+      {!currentBot && onOpenJsonSection && (
         <nav className="lg:hidden flex items-center gap-2 overflow-x-auto pb-2.5 pt-1 border-t border-sky-100/80 dark:border-slate-800/60 text-[11px] font-medium text-slate-600 dark:text-slate-400">
-          {currentBot ? (
-            <>
-              <button
-                type="button"
-                onClick={() => onSelectTab && onSelectTab('start')}
-                className={`whitespace-nowrap px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
-                  activeTab === 'start'
-                    ? 'bg-sky-600 text-white font-semibold'
-                    : 'bg-sky-50/80 dark:bg-slate-800/70 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                رسالة البداية
-              </button>
-              <button
-                type="button"
-                onClick={() => onSelectTab && onSelectTab('buttons')}
-                className={`whitespace-nowrap px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
-                  activeTab === 'buttons' || activeTab === 'flow'
-                    ? 'bg-sky-600 text-white font-semibold'
-                    : 'bg-sky-50/80 dark:bg-slate-800/70 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                الأزرار والتدفقات
-              </button>
-              <button
-                type="button"
-                onClick={() => onSelectTab && onSelectTab('token')}
-                className={`whitespace-nowrap px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
-                  activeTab === 'token'
-                    ? 'bg-sky-600 text-white font-semibold'
-                    : 'bg-sky-50/80 dark:bg-slate-800/70 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                التوكن والربط
-              </button>
-              <button
-                type="button"
-                onClick={() => onSelectTab && onSelectTab('bot_settings')}
-                className={`whitespace-nowrap px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
-                  activeTab === 'bot_settings'
-                    ? 'bg-sky-600 text-white font-semibold'
-                    : 'bg-sky-50/80 dark:bg-slate-800/70 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                إعدادات API
-              </button>
-              <button
-                type="button"
-                onClick={() => onSelectTab && onSelectTab('simulator')}
-                className={`whitespace-nowrap px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
-                  activeTab === 'simulator'
-                    ? 'bg-sky-600 text-white font-semibold'
-                    : 'bg-sky-50/80 dark:bg-slate-800/70 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                المحاكي المباشر
-              </button>
-            </>
-          ) : (
+          {currentBot ? null : (
             <>
               <button
                 type="button"
