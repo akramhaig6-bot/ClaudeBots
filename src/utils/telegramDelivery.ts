@@ -30,7 +30,7 @@ export function shouldRestartPoller(
   nowMs: number = Date.now(),
   staleThresholdMs: number = POLLER_STALE_THRESHOLD_MS
 ): PollerDecision {
-  if (!bot.isConnected || !bot.token || !bot.token.trim()) {
+  if (!bot.isConnected || typeof bot.token !== 'string' || !bot.token.trim()) {
     return { restart: false };
   }
 

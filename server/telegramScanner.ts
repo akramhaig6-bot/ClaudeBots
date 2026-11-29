@@ -396,8 +396,15 @@ export class TelegramScannerService {
       );
   }
 
+  /** مفاتيح تأتي من الرابط: نمنع __proto__ وأمثالها من الوصول إلى Object.prototype. */
+  private getOwnCapture(botKey: string): CapturedBotRecord | undefined {
+    return Object.prototype.hasOwnProperty.call(this.captures, botKey)
+      ? this.captures[botKey]
+      : undefined;
+  }
+
   public getCapturedBot(botKey: string): CapturedBotRecord | null {
-    const rec = this.captures[botKey];
+    const rec = this.getOwnCapture(botKey);
     return rec ? this.rebuildRecord(rec) : null;
   }
 
@@ -1926,7 +1933,7 @@ export class TelegramScannerService {
     eventId: string,
     targetParentId: string | null
   ): CapturedBotRecord {
-    const record = this.captures[botKey];
+    const record = this.getOwnCapture(botKey);
     if (!record) {
       throw new Error('البوت غير موجود في سجل المسح.');
     }
@@ -1949,7 +1956,7 @@ export class TelegramScannerService {
   }
 
   public renameCapturedBot(botKey: string, customName: string): CapturedBotRecord {
-    const record = this.captures[botKey];
+    const record = this.getOwnCapture(botKey);
     if (!record) {
       throw new Error('البوت غير موجود في سجل المسح.');
     }
@@ -1961,7 +1968,7 @@ export class TelegramScannerService {
   }
 
   public deleteCapturedBot(botKey: string): boolean {
-    if (!this.captures[botKey]) return false;
+    if (!this.getOwnCapture(botKey)) return false;
     delete this.captures[botKey];
     this.recentTriggers.delete(botKey);
     this.fetchedBotInfoKeys.delete(botKey);

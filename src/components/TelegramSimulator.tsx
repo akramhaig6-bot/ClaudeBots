@@ -1177,9 +1177,17 @@ export const TelegramSimulator: React.FC<TelegramSimulatorProps> = ({
   };
 
   const isDark = theme === 'dark';
+  // إذا حُذف الزر المحدد لا نحتفظ بنسخة قديمة منه (كانت تفتح محرراً على زر غير موجود)
   const activeSelectedButton = selectedButton
-    ? findButtonById(bot, selectedButton.id)?.button || selectedButton
+    ? (findButtonById(bot, selectedButton.id)?.button ?? null)
     : null;
+
+  useEffect(() => {
+    if (selectedButton && !activeSelectedButton) {
+      setSelectedButton(null);
+      setFlowBreadcrumbs([]);
+    }
+  }, [selectedButton, activeSelectedButton]);
   const activeReplyView = resolveMenuView(bot, replyMenuId, replyPage);
   const replyKeyboardRows: any[][] = activeReplyView.replyMarkup?.keyboard || [];
 
@@ -1355,6 +1363,7 @@ export const TelegramSimulator: React.FC<TelegramSimulatorProps> = ({
       {/* Embedded Quick Editor */}
       {activeSelectedButton && (
         <SimulatorQuickEditor
+          key={activeSelectedButton.id}
           button={activeSelectedButton}
           bot={bot}
           onClose={() => {
@@ -1376,6 +1385,7 @@ export const TelegramSimulator: React.FC<TelegramSimulatorProps> = ({
               setFlowBreadcrumbs([]);
             } else {
               const target = flowBreadcrumbs[idx];
+              if (!target) return;
               setSelectedButton(target);
               setFlowBreadcrumbs((prev) => prev.slice(0, idx + 1));
             }

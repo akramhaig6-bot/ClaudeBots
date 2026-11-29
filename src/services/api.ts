@@ -158,6 +158,10 @@ export const api = {
       });
 
       if (res.status === 404 && localExisting) {
+        // حُذف البوت أثناء حفظ جارٍ: لا نُعيد إنشاءه (كان يُحيي بوتاً حذفه المستخدم)
+        if (readDeletedBotIdsSync().includes(id)) {
+          throw new Error('تم حذف هذا البوت، لا يمكن حفظ التعديلات عليه.');
+        }
         const mergedBot: BotConfig = {
           ...localExisting,
           ...updates,

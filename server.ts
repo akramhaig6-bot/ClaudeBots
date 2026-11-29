@@ -443,6 +443,8 @@ async function sendMediaItems(
           const uploadRes = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
             method: 'POST',
             body: formData,
+            // بدون مهلة قد يتجمد رفع واحد معلّق حلقة المعالجة كلها
+            signal: AbortSignal.timeout(60_000),
           });
           return uploadRes.json();
         };
@@ -1373,6 +1375,10 @@ async function startPolling(bot: BotConfig) {
           const currentBot = loadBots().find((b) => b.id === bot.id) || botBeforePoll;
 
           for (const update of data.result as TelegramUpdate[]) {
+            // دفعة طويلة (رفع وسائط، بث، انتظار) لا يجب أن تبدو «متجمدة» للمراقب فيعيد تشغيل
+            // المُستقبِل ويعالج نفس التحديثات مرتين؛ وإذا أُوقف هذا المُستقبِل نتوقف فوراً.
+            if (!state.isRunning) break;
+            state.lastCheck = new Date().toISOString();
             state.lastUpdateId = update.update_id;
 
             try {
@@ -2155,7 +2161,13 @@ async function startServer() {
 
   // 10. scan Telegram (MTProto Live Bot Scanner) Endpoints
   app.get('/api/scan/status', (_req, res) => {
-    res.json(scannerService.getStatus());
+    const status = scannerService.getStatus();
+    // sessionString = جلسة حساب تيليجرام الشخصي كاملة (تعادل تسجيل الدخول). لا تُعاد إلا حين يكون
+    // الاستوديو محمياً بكلمة مرور، وإلا كانت متاحة لأي جهاز يصل إلى الخادم.
+    if (!process.env.STUDIO_PASSWORD) {
+      status.sessionString = null;
+    }
+    res.json(status);
   });
 
   app.post('/api/scan/connect', async (req, res) => {
@@ -2340,23 +2352,38 @@ async function startServer() {
   });
 
   // Re-start polling for any previously connected bots upon server start
+  // بوت واحد تالف (مثل token ليس نصاً) يجب ألا يُسقط الخادم كله ولا يمنع بقية البوتات
+  const safeEnsureBotPolling = (b: BotConfig) => {
+    try {
+      if (b.isConnected && typeof b.token === 'string' && b.token) {
+        ensureBotPolling(b);
+      }
+    } catch (err) {
+      console.error(`تعذر تشغيل/فحص polling للبوت ${b?.id}:`, err);
+    }
+  };
+
   const existingBots = loadBots();
   for (const b of existingBots) {
-    if (b.isConnected && b.token) {
-      ensureBotPolling(b);
-    }
+    safeEnsureBotPolling(b);
   }
   scannerService.tryAutoReconnect().catch(() => {});
 
   // Watchdog: every 15s verify every connected bot still has a healthy, non-stalled poller
   setInterval(() => {
-    const allBots = loadBots();
-    for (const b of allBots) {
-      if (b.isConnected && b.token) {
-        ensureBotPolling(b);
+    try {
+      for (const b of loadBots()) {
+        safeEnsureBotPolling(b);
       }
+    } catch (err) {
+      console.error('خطأ في مراقب الـ polling:', err);
     }
   }, 15_000);
+
+  // رفض Promise غير معالج لا يجب أن يُنهي العملية بصمت (Node 15+ ينهيها افتراضياً)
+  process.on('unhandledRejection', (reason) => {
+    console.error('unhandledRejection:', reason);
+  });
 
   // Mount Vite middleware in development
   if (process.env.NODE_ENV !== 'production') {
