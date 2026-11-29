@@ -38,6 +38,9 @@ export type HealthIssueCode =
   | 'ORPHAN_FLOW'
   | 'ACTION_TARGET_MISSING'
   | 'POLL_INVALID'
+  | 'DISABLED_HAS_FLOW'
+  | 'DISABLED_REPLY_UNSUPPORTED'
+  | 'ALL_BUTTONS_DISABLED'
   | 'COMMAND_INVALID'
   | 'COMMAND_DUPLICATE'
   | 'COMMAND_DESC_INVALID'
@@ -338,6 +341,40 @@ export function analyzeBot(bot: BotConfig): HealthReport {
         rowCounts.set(btn.row, (rowCounts.get(btn.row) ?? 0) + 1);
       }
 
+      // Bot API 10.3: `disabled` خاص بأزرار inline (InlineKeyboardButton.disabled).
+      if (btn.disabled === true) {
+        if (btn.type !== 'inline') {
+          push({
+            severity: 'warning',
+            code: 'DISABLED_REPLY_UNSUPPORTED',
+            message: `الزر «${shown}» مُعلَّم كمعطل لكن أزرار Reply Keyboard لا تدعم التعطيل، وسيعمل كزر عادي.`,
+            location: where,
+            tab: scope.tab,
+            buttonId: scope.buttonId,
+          });
+        } else {
+          const ownFlow = flows[btn.id];
+          if (
+            btn.actionType === 'flow' &&
+            !btn.skipFlow &&
+            ownFlow &&
+            ownFlow.flowMode !== 'skip' &&
+            hasFlowContent(ownFlow)
+          ) {
+            push({
+              severity: 'info',
+              code: 'DISABLED_HAS_FLOW',
+              message: `الزر «${shown}» معطل، لذلك لن يُنفَّذ تدفقه عبر هذا الزر ما دام معطلاً.`,
+              location: where,
+              tab: scope.tab,
+              buttonId: scope.buttonId,
+            });
+          }
+          // الزر المعطل لا يُرسل callback_data ولا حقل إجراء، فلا معنى لفحصهما.
+          continue;
+        }
+      }
+
       const cb = btn.callbackData?.trim();
       if (cb) {
         const owners = callbackOwners.get(cb) ?? [];
@@ -460,6 +497,19 @@ export function analyzeBot(bot: BotConfig): HealthReport {
     }
 
     const inlineCount = scope.buttons.filter((b) => b.type === 'inline').length;
+    const disabledInlineCount = scope.buttons.filter(
+      (b) => b.type === 'inline' && b.disabled === true
+    ).length;
+    if (inlineCount > 0 && disabledInlineCount === inlineCount) {
+      push({
+        severity: 'warning',
+        code: 'ALL_BUTTONS_DISABLED',
+        message: `كل أزرار inline في هذه القائمة (${inlineCount}) معطلة، فلن يستطيع المستخدم الضغط على أي منها.`,
+        location: scope.label,
+        tab: scope.tab,
+        buttonId: scope.buttonId,
+      });
+    }
     if (!scope.paginated && inlineCount > TELEGRAM_LIMITS.inlineButtonsPerMessage) {
       push({
         severity: 'error',

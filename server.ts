@@ -1521,7 +1521,13 @@ async function startPolling(bot: BotConfig) {
                   } else {
                     const found = findButtonById(currentBot, cq.data);
                     const targetButtonId = found?.button.id || cq.data;
-                    if (found?.button.actionType === 'none' || found?.button.skipFlow) {
+                    // الزر المعطل (disabled, Bot API 10.3) لا يفعل شيئاً حتى لو وصلت ضغطة قديمة
+                    // أو عبر مسار التراجع الذي يحوله إلى callback_data.
+                    if (
+                      found?.button.actionType === 'none' ||
+                      found?.button.skipFlow ||
+                      (found?.button.type === 'inline' && found.button.disabled)
+                    ) {
                       await callTelegramApi(state.token, 'answerCallbackQuery', {
                         callback_query_id: cq.id,
                       }).catch(() => {});

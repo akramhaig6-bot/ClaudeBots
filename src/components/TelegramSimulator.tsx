@@ -37,6 +37,7 @@ import {
   CheckSquare,
   Square,
   BarChart2,
+  Lock,
 } from 'lucide-react';
 import {
   BotButton,
@@ -588,6 +589,9 @@ export const TelegramSimulator: React.FC<TelegramSimulatorProps> = ({
       return;
     }
 
+    // زر inline معطل (Bot API 10.3): لا يفعل شيئاً في المعاينة تماماً كما في تيليجرام.
+    if (button.type === 'inline' && button.disabled) return;
+
     const now = nowTime();
 
     // Handle non-flow native Telegram Bot API actions cleanly
@@ -767,6 +771,9 @@ export const TelegramSimulator: React.FC<TelegramSimulatorProps> = ({
         return;
       }
     }
+
+    // الزر المعطل (disabled) يصل هنا بلا callback_data، لكن له id يقود إلى تدفقه؛ نوقفه صراحةً.
+    if (item.disabled) return;
 
     if (item.url) {
       notifyAction(`رابط خارجي: ${item.url}`);
@@ -1945,11 +1952,18 @@ export const TelegramSimulator: React.FC<TelegramSimulatorProps> = ({
                               const isSelected = selectedButton?.id === btnId;
                               const isDragging = draggingBtnId === btnId;
                               const isOver = dragOverBtnId === btnId;
+                              const isDisabledItem = Boolean(item.disabled);
 
                               return (
                                 <div key={iIdx} className="flex-1 relative group">
                                   <button
                                     type="button"
+                                    aria-disabled={isDisabledItem || undefined}
+                                    title={
+                                      isDisabledItem
+                                        ? 'زر معطل (disabled) — لا يفعل شيئاً عند الضغط عليه'
+                                        : undefined
+                                    }
                                     draggable={isReorderMode && !isNav}
                                     onDragStart={(e) =>
                                       !isNav && handleButtonDragStart(e, btnId, 'inline')
@@ -1961,7 +1975,13 @@ export const TelegramSimulator: React.FC<TelegramSimulatorProps> = ({
                                       setDragOverBtnId(null);
                                     }}
                                     onClick={() => handleInlineItemClick(msg.id, item)}
-                                    className={`w-full py-1.5 px-2 rounded-lg text-xs font-semibold text-center border cursor-pointer truncate shadow-xs flex items-center justify-center gap-1.5 transition-all ${colorClass} ${
+                                    className={`w-full py-1.5 px-2 rounded-lg text-xs font-semibold text-center border ${
+                                      isDisabledItem && simulatorMode !== 'design'
+                                        ? 'cursor-not-allowed'
+                                        : 'cursor-pointer'
+                                    } truncate shadow-xs flex items-center justify-center gap-1.5 transition-all ${colorClass} ${
+                                      isDisabledItem ? 'opacity-50 saturate-50' : ''
+                                    } ${
                                       isSelected ? 'ring-2 ring-sky-400 scale-[1.02] shadow-lg' : ''
                                     } ${isOver ? 'ring-2 ring-amber-400 scale-[1.02]' : ''} ${
                                       isDragging ? 'opacity-40' : ''
@@ -1971,6 +1991,7 @@ export const TelegramSimulator: React.FC<TelegramSimulatorProps> = ({
                                       <GripVertical className="w-3 h-3 opacity-70 shrink-0" />
                                     )}
                                     <span className="truncate">{item.text}</span>
+                                    {isDisabledItem && <Lock className="w-3 h-3 opacity-70 shrink-0" />}
                                     {item.url && <LinkIcon className="w-3 h-3 opacity-70 shrink-0" />}
                                     {item.web_app && <Globe className="w-3 h-3 opacity-70 shrink-0" />}
                                     {item.copy_text && <CopyIcon className="w-3 h-3 opacity-70 shrink-0" />}

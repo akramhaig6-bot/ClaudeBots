@@ -97,6 +97,19 @@ export function validateInlineButton(
     errors.push('نص الزر الظاهر للمستخدم مطلوب في Telegram Bot API.');
   }
 
+  // Bot API 10.3: الزر المعطل لا يُرسل أي حقل إجراء (url/callback_data/...)، لذا لا معنى
+  // للتحقق من إعدادات إجرائه الأصلي طالما هو معطل.
+  if (btn.disabled) {
+    warnings.push(
+      'الزر معطل (disabled): يظهر في تيليجرام ولا يفعل شيئاً، ولن يُرسَل إجراؤه الأصلي ولا callback_data.'
+    );
+    return {
+      valid: errors.length === 0,
+      errors,
+      warnings,
+    };
+  }
+
   switch (btn.actionType) {
     case 'url':
       if (!btn.url || !isValidUrl(btn.url, false)) {
@@ -156,6 +169,12 @@ export function validateReplyButton(btn: BotButton): ButtonValidationResult {
 
   if (!btn.text || !btn.text.trim()) {
     errors.push('نص زر Reply Keyboard مطلوب في Telegram Bot API.');
+  }
+
+  if (btn.disabled) {
+    warnings.push(
+      'التعطيل (disabled) مدعوم في أزرار Inline فقط (InlineKeyboardButton.disabled)؛ سيتجاهله Reply Keyboard.'
+    );
   }
 
   if (btn.actionType === 'web_app') {
@@ -241,6 +260,12 @@ export function formatInlineButtonObject(btn: BotButton, includeInternalId: bool
     ...(style ? { style } : {}),
     ...(btn.customEmojiId ? { icon_custom_emoji_id: btn.customEmojiId } : {}),
   };
+
+  // Bot API 10.3: `disabled` (DisabledButton، كائن فارغ حالياً) هو أحد الحقول التي تحدد نوع
+  // الزر، فيُرسل وحده مع text/style/icon_custom_emoji_id دون أي حقل إجراء آخر.
+  if (btn.disabled) {
+    return { ...base, disabled: {} };
+  }
 
   switch (btn.actionType) {
     case 'url':

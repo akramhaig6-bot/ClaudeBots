@@ -937,6 +937,14 @@ function normalizeButton(
       ? { requestChatConfig: raw.requestChatConfig || raw.request_chat }
       : {}),
     ...(typeof raw.skipFlow === 'boolean' ? { skipFlow: raw.skipFlow } : {}),
+    // Bot API 10.3: يقبل `disabled: true` أو كائن DisabledButton الأصلي `disabled: {}`؛ لأزرار inline فقط.
+    ...(type === 'inline' &&
+    (raw.disabled === true ||
+      (raw.disabled !== null &&
+        typeof raw.disabled === 'object' &&
+        !Array.isArray(raw.disabled)))
+      ? { disabled: true }
+      : {}),
     parentId,
     row: typeof raw.row === 'number' ? raw.row : row,
     order: typeof raw.order === 'number' ? raw.order : order,
