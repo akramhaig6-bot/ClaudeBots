@@ -1,7 +1,18 @@
-import React, { useState } from 'react';
-import { Bot, Plus, Trash2, Calendar, CheckCircle2, XCircle, ArrowUpLeft, FileJson, Radar, Download, Check } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Bot, Plus, Trash2, Calendar, CheckCircle2, XCircle, ArrowUpLeft, FileJson, Radar, Download, Check, Copy, Search, X } from 'lucide-react';
 import { BotConfig } from '../types/bot';
 import { downloadBotBackupFile } from '../utils/botBackupExport';
+import {
+  BOT_SORT_LABELS,
+  BOT_STATUS_LABELS,
+  BotFilterOptions,
+  BotSort,
+  BotStatusFilter,
+  DEFAULT_BOT_FILTERS,
+  countBotButtons,
+  filterAndSortBots,
+  summarizeBots,
+} from '../utils/botFilters';
 import { ConfirmModal } from './ConfirmModal';
 
 interface BotListProps {
@@ -10,6 +21,7 @@ interface BotListProps {
   onSelectBot: (bot: BotConfig) => void;
   onCreateBot: () => void;
   onDeleteBot: (botId: string) => Promise<void>;
+  onDuplicateBot?: (bot: BotConfig) => Promise<void>;
   onOpenJsonSection?: () => void;
   onOpenScanSection?: () => void;
 }
@@ -20,6 +32,7 @@ export const BotList: React.FC<BotListProps> = ({
   onSelectBot,
   onCreateBot,
   onDeleteBot,
+  onDuplicateBot,
   onOpenJsonSection,
   onOpenScanSection,
 }) => {
@@ -27,6 +40,25 @@ export const BotList: React.FC<BotListProps> = ({
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [exportedBotId, setExportedBotId] = useState<string | null>(null);
+  const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
+  const [filters, setFilters] = useState<BotFilterOptions>(DEFAULT_BOT_FILTERS);
+
+  const visibleBots = useMemo(() => filterAndSortBots(bots, filters), [bots, filters]);
+  const summary = useMemo(() => summarizeBots(bots), [bots]);
+  const hasActiveFilter = filters.query.trim() !== '' || filters.status !== 'all';
+
+  const handleDuplicate = async (bot: BotConfig) => {
+    if (!onDuplicateBot || duplicatingId) return;
+    try {
+      setDuplicatingId(bot.id);
+      setDeleteError(null);
+      await onDuplicateBot(bot);
+    } catch (err: any) {
+      setDeleteError(err?.message || 'تعذر نسخ البوت، يرجى المحاولة مرة أخرى.');
+    } finally {
+      setDuplicatingId(null);
+    }
+  };
 
   const handleDeleteConfirm = async () => {
     if (!botToDelete) return;
@@ -163,17 +195,101 @@ export const BotList: React.FC<BotListProps> = ({
         </div>
       )}
 
+      {/* Stats strip */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5">
+        {[
+          { label: 'البوتات', value: summary.total },
+          { label: 'متصلة', value: summary.connected },
+          { label: 'إجمالي الأزرار', value: summary.buttons },
+          { label: 'التدفقات', value: summary.flows },
+        ].map((stat) => (
+          <div
+            key={stat.label}
+            className="rounded-xl bg-white dark:bg-slate-900/70 border border-sky-200/80 dark:border-slate-800 px-4 py-3"
+          >
+            <div className="text-lg font-bold tabular-nums text-slate-900 dark:text-slate-100">{stat.value}</div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400">{stat.label}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Search / filter / sort toolbar */}
+      <div className="flex flex-col md:flex-row md:items-center gap-3 mb-6">
+        <div className="relative flex-1 min-w-0">
+          <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+          <input
+            type="search"
+            value={filters.query}
+            onChange={(e) => setFilters((f) => ({ ...f, query: e.target.value }))}
+            placeholder="ابحث باسم البوت أو معرّفه..."
+            aria-label="البحث في البوتات"
+            className="w-full pr-10 pl-9 py-2 text-sm rounded-xl bg-white dark:bg-slate-900 border border-sky-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-hidden focus:border-sky-500"
+          />
+          {filters.query && (
+            <button
+              type="button"
+              onClick={() => setFilters((f) => ({ ...f, query: '' }))}
+              aria-label="مسح البحث"
+              className="absolute left-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={filters.status}
+            onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value as BotStatusFilter }))}
+            aria-label="تصفية حسب الحالة"
+            className="px-3 py-2 text-xs font-semibold rounded-xl bg-white dark:bg-slate-900 border border-sky-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 focus:outline-hidden focus:border-sky-500 cursor-pointer"
+          >
+            {(Object.keys(BOT_STATUS_LABELS) as BotStatusFilter[]).map((key) => (
+              <option key={key} value={key}>
+                {BOT_STATUS_LABELS[key]}
+              </option>
+            ))}
+          </select>
+          <select
+            value={filters.sort}
+            onChange={(e) => setFilters((f) => ({ ...f, sort: e.target.value as BotSort }))}
+            aria-label="ترتيب البوتات"
+            className="px-3 py-2 text-xs font-semibold rounded-xl bg-white dark:bg-slate-900 border border-sky-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 focus:outline-hidden focus:border-sky-500 cursor-pointer"
+          >
+            {(Object.keys(BOT_SORT_LABELS) as BotSort[]).map((key) => (
+              <option key={key} value={key}>
+                {BOT_SORT_LABELS[key]}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {visibleBots.length === 0 && (
+        <div className="text-center py-14 rounded-2xl border border-dashed border-sky-200 dark:border-slate-700 bg-white/60 dark:bg-slate-900/40">
+          <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">لا توجد بوتات مطابقة</p>
+          {hasActiveFilter && (
+            <button
+              type="button"
+              onClick={() => setFilters(DEFAULT_BOT_FILTERS)}
+              className="mt-3 text-xs font-semibold text-sky-600 dark:text-sky-400 underline cursor-pointer"
+            >
+              مسح البحث والتصفية
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Grid of bots */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        {bots.map((bot) => {
+        {visibleBots.map((bot) => {
           const formattedDate = new Date(bot.createdAt).toLocaleDateString('ar-EG', {
             year: 'numeric',
             month: 'short',
             day: 'numeric',
           });
 
-          const totalButtons =
-            (bot.inlineButtons?.length || 0) + (bot.replyButtons?.length || 0);
+          const totalButtons = countBotButtons(bot);
 
           return (
             <div
@@ -226,6 +342,18 @@ export const BotList: React.FC<BotListProps> = ({
                         <Download className="w-4 h-4" />
                       )}
                     </button>
+                    {onDuplicateBot && (
+                      <button
+                        type="button"
+                        title="نسخ البوت (بدون التوكن)"
+                        aria-label={`نسخ البوت ${bot.name}`}
+                        disabled={duplicatingId !== null}
+                        onClick={() => void handleDuplicate(bot)}
+                        className="p-1.5 rounded-lg text-slate-400 dark:text-slate-500 hover:text-sky-600 dark:hover:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-500/10 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-wait"
+                      >
+                        <Copy className={`w-4 h-4 ${duplicatingId === bot.id ? 'animate-pulse' : ''}`} />
+                      </button>
+                    )}
                     <button
                       type="button"
                       title="حذف البوت"

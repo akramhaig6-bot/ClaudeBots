@@ -32,6 +32,13 @@ import {
   shouldRestartPoller,
 } from './src/utils/telegramDelivery';
 import { TelegramScannerService } from './server/telegramScanner';
+import {
+  apiErrorHandler,
+  createBasicAuthMiddleware,
+  enableAsyncErrorHandling,
+  isUploadAllowed,
+  setUploadHeaders,
+} from './server/security';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -68,6 +75,17 @@ const storage = multer.diskStorage({
 const upload = multer({
   storage,
   limits: { fileSize: 25 * 1024 * 1024 }, // 25MB limit
+  fileFilter: (_req, file, cb) => {
+    // الملفات المرفوعة تُخدَّم من نفس أصل لوحة التحكم، فنمنع ما يُنفَّذ في المتصفح (HTML/SVG/JS...)
+    if (!isUploadAllowed(file.originalname)) {
+      const err: Error & { status?: number } = new Error(
+        'نوع الملف غير مسموح به لأسباب أمنية (HTML/SVG/JS وما شابهها)'
+      );
+      err.status = 400;
+      return cb(err);
+    }
+    cb(null, true);
+  },
 });
 
 let botsCache: BotConfig[] | null = null;
@@ -1585,10 +1603,31 @@ function stopPolling(botId: string) {
 
 async function startServer() {
   const app = express();
-  const PORT = 3000;
+  const PORT = Number(process.env.PORT) || 3000;
+
+  // يلتقط أخطاء المعالجات غير المتزامنة بدل أن تتعلق الطلبات أو تسقط العملية
+  enableAsyncErrorHandling(app);
+
+  // حماية اختيارية: عيّن STUDIO_PASSWORD (و STUDIO_USER اختيارياً، الافتراضي admin) لطلب تسجيل الدخول
+  const authMiddleware = createBasicAuthMiddleware(
+    process.env.STUDIO_PASSWORD,
+    process.env.STUDIO_USER || 'admin'
+  );
+  if (authMiddleware) {
+    app.use(authMiddleware);
+  } else {
+    console.warn(
+      'تنبيه: لوحة التحكم تعمل بدون كلمة مرور وتعرض توكنات البوتات. عيّن STUDIO_PASSWORD لحمايتها.'
+    );
+  }
 
   app.use(express.json({ limit: '20mb' }));
-  app.use('/uploads', express.static(UPLOADS_DIR));
+  app.use(
+    '/uploads',
+    express.static(UPLOADS_DIR, {
+      setHeaders: (res) => setUploadHeaders(res),
+    })
+  );
 
   // --- API Endpoints ---
 
@@ -1812,6 +1851,10 @@ async function startServer() {
 
   // 4. Update bot configuration (serialized to prevent concurrent overwrite races)
   app.put('/api/bots/:id', async (req, res) => {
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      return res.status(400).json({ error: 'بيانات التحديث غير صالحة' });
+    }
+
     const updatedBot = await withBotsWriteLock(() => {
       const bots = [...loadBots()];
       const index = bots.findIndex((b) => b.id === req.params.id);
@@ -1823,6 +1866,7 @@ async function startServer() {
         ...bots[index],
         ...req.body,
         id: bots[index].id, // Prevent ID overwrite
+        createdAt: bots[index].createdAt, // تاريخ الإنشاء لا يتغير بالتحديث
         updatedAt: new Date().toISOString(),
       };
 
@@ -2321,6 +2365,9 @@ async function startServer() {
       res.sendFile(path.join(__dirname, 'dist', 'index.html'));
     });
   }
+
+  // يجب أن يكون آخر وسيط: يحوّل أي خطأ غير ملتقط إلى استجابة JSON بدل تعليق الطلب
+  app.use(apiErrorHandler);
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Telegram Bot Studio running on http://localhost:${PORT}`);
