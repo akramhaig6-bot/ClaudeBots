@@ -238,3 +238,11 @@ test('buildTelegramMessageOptionFields and buildTelegramSendBody handle message 
   assert.equal(safe.show_caption_above_media, undefined);
 });
 
+
+test('shouldRestartPoller لا يرمي استثناء عندما يكون token ليس نصاً (بوت تالف محفوظ)', () => {
+  for (const token of [123, {}, [], true]) {
+    const bot = { id: 'b', isConnected: true, token } as any;
+    assert.doesNotThrow(() => shouldRestartPoller(bot, undefined));
+    assert.deepEqual(shouldRestartPoller(bot, undefined), { restart: false });
+  }
+});

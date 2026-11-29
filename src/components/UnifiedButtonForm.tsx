@@ -154,6 +154,7 @@ export const UnifiedButtonForm: React.FC<UnifiedButtonFormProps> = ({
     (buttonToEdit?.style as ButtonColor) || buttonToEdit?.color || 'default'
   );
   const [customEmojiId, setCustomEmojiId] = useState(buttonToEdit?.customEmojiId || '');
+  const [isDisabled, setIsDisabled] = useState(Boolean(buttonToEdit?.disabled));
   const [actionType, setActionType] = useState<ButtonActionType>(
     buttonToEdit?.actionType || 'flow'
   );
@@ -286,6 +287,8 @@ export const UnifiedButtonForm: React.FC<UnifiedButtonFormProps> = ({
       color: selectedColor,
       style: selectedStyle,
       customEmojiId: customEmojiId.trim() || undefined,
+      // التعطيل (Bot API 10.3) متاح لأزرار inline فقط؛ يبقى إجراء الزر محفوظاً ليعود عند إلغائه.
+      disabled: buttonType === 'inline' && isDisabled ? true : undefined,
       actionType,
       callbackData: callbackData.trim() || undefined,
       url: actionType === 'url' ? urlValue.trim() : undefined,
@@ -315,6 +318,7 @@ export const UnifiedButtonForm: React.FC<UnifiedButtonFormProps> = ({
     buttonType,
     selectedColor,
     customEmojiId,
+    isDisabled,
     actionType,
     callbackData,
     urlValue,
@@ -717,6 +721,30 @@ export const UnifiedButtonForm: React.FC<UnifiedButtonFormProps> = ({
             className="w-full bg-white dark:bg-slate-900 border border-sky-200 dark:border-slate-800 rounded-lg px-2.5 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 font-mono focus:outline-hidden focus:border-sky-500"
           />
         </div>
+
+        {buttonType === 'inline' && (
+          <div className="lg:col-span-12">
+            <label
+              htmlFor="unified-button-disabled"
+              className="flex items-start gap-2 text-[11px] text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-lg px-2.5 py-2 cursor-pointer"
+            >
+              <input
+                id="unified-button-disabled"
+                type="checkbox"
+                checked={isDisabled}
+                onChange={(e) => setIsDisabled(e.target.checked)}
+                className="mt-0.5"
+              />
+              <span>
+                <span className="font-semibold">زر معطل (disabled)</span>
+                <span className="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  يظهر الزر في تيليجرام لكنه لا يفعل شيئاً عند الضغط عليه (Bot API 10.3). إعدادات
+                  الإجراء تبقى محفوظة وتعود عند إلغاء التعطيل. غير متاح لأزرار Reply Keyboard.
+                </span>
+              </span>
+            </label>
+          </div>
+        )}
       </div>
 
       {/* Row 3: Full Telegram Action Types */}

@@ -19,6 +19,11 @@ import { BotButton, BotConfig } from '../types/bot';
 import { api } from '../services/api';
 import { downloadBotBackupFile } from '../utils/botBackupExport';
 import { findButtonById } from '../utils/telegramFormatters';
+import {
+  buildFlowStackFor,
+  resolveContentTab,
+  resolveFlowStack,
+} from '../utils/editorNavigation';
 import { analyzeBot, HealthIssue } from '../utils/botHealthCheck';
 import { StartMessageSection } from './StartMessageSection';
 import { ButtonsSection } from './ButtonsSection';
@@ -107,7 +112,8 @@ export const BotEditor: React.FC<BotEditorProps> = ({
         : null;
 
   const handleOpenFlow = (btn: BotButton) => {
-    setFlowStack([btn]);
+    // نبني مسار الأجداد كي يعمل مسار التنقل وزر الرجوع عند فتح زر فرعي من المحاكي
+    setFlowStack(buildFlowStackFor(bot, btn));
     setTab('flow');
   };
 
@@ -182,15 +188,36 @@ export const BotEditor: React.FC<BotEditorProps> = ({
     }
   };
 
-  const resolvedFlowStack = useMemo(
-    () => flowStack.map((b) => findButtonById(bot, b.id)?.button || b),
-    [bot, flowStack]
-  );
+  // نُسقط الأزرار المحذوفة بدل الاحتفاظ بنسخة قديمة منها (كانت تُنشئ تدفقاً يتيماً عند الحفظ)
+  const resolvedFlowStack = useMemo(() => resolveFlowStack(bot, flowStack), [bot, flowStack]);
 
   const currentFlowButton =
     resolvedFlowStack.length > 0
       ? resolvedFlowStack[resolvedFlowStack.length - 1]
       : null;
+
+  // المحاكي بجانب المحرر وليس بديلاً عنه: نتذكر آخر محتوى حتى لا يظهر «رسالة البداية» بالخطأ
+  const [lastContentTab, setLastContentTab] = useState<EditorTab>('start');
+  useEffect(() => {
+    if (currentTab !== 'simulator') setLastContentTab(currentTab);
+  }, [currentTab]);
+
+  const contentTab = resolveContentTab(currentTab, lastContentTab, currentFlowButton !== null);
+
+  // مزامنة الحالة مع ما حُلّ: اقتطاع المكدس عند حذف زر، والخروج من تبويب تدفق لم يعد له زر،
+  // وتفريغ المكدس عند الانتقال لقسم آخر بطريقة لا تمر عبر handleSelectTab (مثل لوحة الأوامر).
+  useEffect(() => {
+    if (resolvedFlowStack.length !== flowStack.length) {
+      setFlowStack(resolvedFlowStack);
+    }
+    if (currentTab === 'flow' && resolvedFlowStack.length === 0) {
+      setTab('buttons');
+    } else if (currentTab !== 'flow' && currentTab !== 'simulator' && flowStack.length > 0) {
+      setFlowStack([]);
+    }
+    // setTab يعتمد على props ثابتة الدلالة هنا
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resolvedFlowStack, flowStack.length, currentTab]);
 
   return (
     <div className="w-full max-w-7xl mx-auto px-4 py-6" dir="rtl">
@@ -412,8 +439,9 @@ export const BotEditor: React.FC<BotEditorProps> = ({
             currentTab === 'simulator' ? 'hidden lg:block' : ''
           }`}
         >
-          {currentTab === 'flow' && currentFlowButton ? (
+          {contentTab === 'flow' && currentFlowButton ? (
             <ButtonFlowEditor
+              key={currentFlowButton.id}
               bot={bot}
               targetButton={currentFlowButton}
               flowStack={resolvedFlowStack}
@@ -422,27 +450,27 @@ export const BotEditor: React.FC<BotEditorProps> = ({
               onNavigateSubFlow={handleNavigateSubFlow}
               onSelectStackIndex={handleSelectStackIndex}
             />
-          ) : currentTab === 'start' ? (
+          ) : contentTab === 'start' ? (
             <StartMessageSection bot={bot} onUpdateBot={onUpdateBot} />
-          ) : currentTab === 'buttons' ? (
+          ) : contentTab === 'buttons' ? (
             <ButtonsSection
               bot={bot}
               onUpdateBot={onUpdateBot}
               onOpenFlow={handleOpenFlow}
             />
-          ) : currentTab === 'token' ? (
+          ) : contentTab === 'token' ? (
             <TokenSection
               bot={bot}
               onUpdateBot={onUpdateBot}
               onRefreshBot={onRefreshBot}
             />
-          ) : currentTab === 'bot_settings' ? (
+          ) : contentTab === 'bot_settings' ? (
             <BotSettingsSection
               bot={bot}
               onUpdateBot={onUpdateBot}
               onRefreshBot={onRefreshBot}
             />
-          ) : currentTab === 'health' ? (
+          ) : contentTab === 'health' ? (
             <BotHealthPanel bot={bot} onFixIssue={handleFixIssue} />
           ) : (
             <StartMessageSection bot={bot} onUpdateBot={onUpdateBot} />

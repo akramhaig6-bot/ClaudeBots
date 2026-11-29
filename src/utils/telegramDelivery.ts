@@ -30,7 +30,7 @@ export function shouldRestartPoller(
   nowMs: number = Date.now(),
   staleThresholdMs: number = POLLER_STALE_THRESHOLD_MS
 ): PollerDecision {
-  if (!bot.isConnected || !bot.token || !bot.token.trim()) {
+  if (!bot.isConnected || typeof bot.token !== 'string' || !bot.token.trim()) {
     return { restart: false };
   }
 
@@ -118,6 +118,14 @@ function sanitizeInlineButton(btn: any, level: MarkupSanitizeLevel, rowIdx: numb
 
   if (level === 'clean') {
     return out;
+  }
+
+  // `disabled` (Bot API 10.3) قد لا يدعمه خادم Bot API أقدم. عند إعادة المحاولة نُسقطه ونبقي
+  // الزر بـ callback_data مضمون كي لا تضيع القائمة؛ والخادم يتجاهل ضغطة أي زر معطل
+  // (انظر معالجة callback_query في server.ts) فيبقى سلوكه «لا يفعل شيئاً».
+  if (out.disabled !== undefined) {
+    delete out.disabled;
+    out.callback_data = out.callback_data || fallbackCallbackData;
   }
 
   // In 'compat' & 'safe': convert buttons forbidden inside standard sendMessage/editMessageText

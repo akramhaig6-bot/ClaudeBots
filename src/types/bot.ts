@@ -249,6 +249,12 @@ export interface BotButton {
   requestUsersConfig?: RequestUsersConfig;
   requestChatConfig?: RequestChatConfig;
   skipFlow?: boolean;
+  /**
+   * Bot API 10.3: InlineKeyboardButton.disabled. عند التفعيل يُرسَل الزر كـ `disabled: {}`
+   * (DisabledButton) ويظهر معطلاً ولا يفعل شيئاً. خاص بأزرار inline فقط؛ لا يوجد مقابل له في
+   * KeyboardButton. يُحتفظ بإعدادات الإجراء الأصلية ليعود الزر كما كان عند إلغاء التعطيل.
+   */
+  disabled?: boolean;
   parentId?: string | null;
   row: number; // 0, 1, 2...
   order: number; // position within the row
